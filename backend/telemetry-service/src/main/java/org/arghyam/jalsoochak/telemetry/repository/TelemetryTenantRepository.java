@@ -38,6 +38,8 @@ public class TelemetryTenantRepository {
     private static final String OCR_CORRELATION_COLUMN = "ocr_correlation_id";
     private static final String SUBMITTED_UNIT_COLUMN = "submitted_unit";
     private static final String REPORTED_VIA_COLUMN = "reported_via_id";
+    /** The {@code meter_change_reason} the chatbot writes on the first reading of a new meter. */
+    private static final String METER_REPLACED_REASON = "METER_REPLACED";
     private static final int OPERATOR_LOOKUP_CACHE_SIZE = 10_000;
     /** Mirrors {@code IngestionSource.NORMAL} — the column default, so it needs no tracking UPDATE. */
     private static final int NORMAL_INGESTION_SOURCE = 0;
@@ -1287,7 +1289,7 @@ public class TelemetryTenantRepository {
                                                                                                 LocalDate readingDate) {
         validateSchemaName(schemaName);
         String sql = String.format("""
-                SELECT id, correlation_id, created_by, extracted_reading
+                SELECT id, correlation_id, created_by, extracted_reading, reading_date
                 FROM %s.flow_reading_table
                 WHERE scheme_id = ?
                   AND created_by = ?
@@ -1304,7 +1306,8 @@ public class TelemetryTenantRepository {
                         toLong(rs.getObject("id")),
                         rs.getString("correlation_id"),
                         toLong(rs.getObject("created_by")),
-                        rs.getBigDecimal("extracted_reading")
+                        rs.getBigDecimal("extracted_reading"),
+                        rs.getObject("reading_date", LocalDate.class)
                 ), schemeId, operatorId, readingDate);
         return rows.stream().findFirst();
     }
@@ -1312,7 +1315,7 @@ public class TelemetryTenantRepository {
     public Optional<TelemetryPendingMeterChangeRecord> findLatestPendingMeterChangeRecord(String schemaName, Long schemeId, Long operatorId) {
         validateSchemaName(schemaName);
         String sql = String.format("""
-                SELECT id, correlation_id, created_by, extracted_reading
+                SELECT id, correlation_id, created_by, extracted_reading, reading_date
                 FROM %s.flow_reading_table
                 WHERE scheme_id = ?
                   AND created_by = ?
@@ -1328,7 +1331,8 @@ public class TelemetryTenantRepository {
                         toLong(rs.getObject("id")),
                         rs.getString("correlation_id"),
                         toLong(rs.getObject("created_by")),
-                        rs.getBigDecimal("extracted_reading")
+                        rs.getBigDecimal("extracted_reading"),
+                        rs.getObject("reading_date", LocalDate.class)
                 ), schemeId, operatorId);
         return rows.stream().findFirst();
     }
@@ -1372,7 +1376,7 @@ public class TelemetryTenantRepository {
                                                                                                   String correlationId) {
         validateSchemaName(schemaName);
         String sql = String.format("""
-                SELECT id, correlation_id, created_by, extracted_reading
+                SELECT id, correlation_id, created_by, extracted_reading, reading_date
                 FROM %s.flow_reading_table
                 WHERE scheme_id = ?
                   AND created_by = ?
@@ -1388,7 +1392,8 @@ public class TelemetryTenantRepository {
                         toLong(rs.getObject("id")),
                         rs.getString("correlation_id"),
                         toLong(rs.getObject("created_by")),
-                        rs.getBigDecimal("extracted_reading")
+                        rs.getBigDecimal("extracted_reading"),
+                        rs.getObject("reading_date", LocalDate.class)
                 ), schemeId, operatorId, correlationId);
         return rows.stream().findFirst();
     }
@@ -1693,6 +1698,13 @@ public class TelemetryTenantRepository {
                 : "NULL::smallint";
     }
 
+    /** LENIENT-INGEST: the bitmask column, or a null on a pre-V31 schema that has none. */
+    private String ingestionSourceColumn(String schemaName) {
+        return columnExists(schemaName, "flow_reading_table", "ingestion_source")
+                ? "ingestion_source"
+                : "NULL::smallint";
+    }
+
     /**
      * Limits a lookup to the readings on {@code register}, which {@code submitted_unit} tells apart
      * ({@link MeterRegister#of}). A pre-V56 schema records no unit, so every reading there is on the
@@ -1826,6 +1838,46 @@ public class TelemetryTenantRepository {
                 params.toArray()
         );
         return rows.stream().findFirst();
+    }
+
+    /**
+     * Whether the scheme's meter on {@code channel} was replaced after {@code afterExclusive}, up to the
+     * end of {@code throughDate}: a reading taken before then is the old meter's total. Any register
+     * counts, since a new meter starts every register again. A NULL channel is a legacy BFM row.
+     *
+     * @param afterExclusive on the tenant's flow-reading time column; null sets no lower bound
+     */
+    public boolean existsMeterReplacementAfter(String schemaName,
+                                               Long schemeId,
+                                               ReadingChannel channel,
+                                               LocalDateTime afterExclusive,
+                                               LocalDate throughDate) {
+        validateSchemaName(schemaName);
+        if (throughDate == null) {
+            throw new IllegalArgumentException("throughDate is required");
+        }
+        String timeColumn = resolveFlowReadingTimeColumn(schemaName);
+        StringBuilder sql = new StringBuilder(String.format("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM %s.flow_reading_table
+                    WHERE scheme_id = ?
+                      AND COALESCE(channel_id, 1) = ?
+                      AND meter_change_reason = ?
+                      AND %s < ?
+                      AND deleted_at IS NULL
+                """, schemaName, timeColumn));
+        List<Object> params = new ArrayList<>();
+        params.add(schemeId);
+        params.add(channel.getCode());
+        params.add(METER_REPLACED_REASON);
+        params.add(throughDate.plusDays(1).atStartOfDay());
+        if (afterExclusive != null) {
+            sql.append(" AND ").append(timeColumn).append(" > ?");
+            params.add(afterExclusive);
+        }
+        sql.append(')');
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(sql.toString(), Boolean.class, params.toArray()));
     }
 
     /**
@@ -2025,13 +2077,14 @@ public class TelemetryTenantRepository {
                 ? "(correlation_id = ? OR " + ocrCorrelationColumn + " = ?)"
                 : "correlation_id = ?";
         String sql = String.format("""
-                SELECT id, scheme_id, created_by, correlation_id, extracted_reading, confirmed_reading, image_url, reading_date, channel_id, %s AS submitted_unit, %s AS reading_time, %s AS quarantine_reason, updated_at
+                SELECT id, scheme_id, created_by, correlation_id, extracted_reading, confirmed_reading, image_url, reading_date, channel_id, %s AS submitted_unit, %s AS reading_time, %s AS quarantine_reason, %s AS ingestion_source, updated_at
                 FROM %s.flow_reading_table
                 WHERE %s
                   AND deleted_at IS NULL
                 ORDER BY reading_date DESC, %s DESC NULLS LAST, id DESC
                 LIMIT 1
-                """, submittedUnitColumn(schemaName), timeColumn, quarantineReasonColumn(schemaName), schemaName,
+                """, submittedUnitColumn(schemaName), timeColumn, quarantineReasonColumn(schemaName),
+                ingestionSourceColumn(schemaName), schemaName,
                 predicate, timeColumn);
         Object[] args = hasOcrCorrelationId
                 ? new Object[]{correlationId, correlationId}
@@ -2050,11 +2103,12 @@ public class TelemetryTenantRepository {
         validateSchemaName(schemaName);
         String timeColumn = resolveFlowReadingTimeColumn(schemaName);
         String sql = String.format("""
-                SELECT id, scheme_id, created_by, correlation_id, extracted_reading, confirmed_reading, image_url, reading_date, channel_id, %s AS submitted_unit, %s AS reading_time, %s AS quarantine_reason, updated_at
+                SELECT id, scheme_id, created_by, correlation_id, extracted_reading, confirmed_reading, image_url, reading_date, channel_id, %s AS submitted_unit, %s AS reading_time, %s AS quarantine_reason, %s AS ingestion_source, updated_at
                 FROM %s.flow_reading_table
                 WHERE id = ?
                   AND deleted_at IS NULL
-                """, submittedUnitColumn(schemaName), timeColumn, quarantineReasonColumn(schemaName), schemaName);
+                """, submittedUnitColumn(schemaName), timeColumn, quarantineReasonColumn(schemaName),
+                ingestionSourceColumn(schemaName), schemaName);
         List<TelemetryLatestFlowReadingRecord> rows = jdbcTemplate.query(
                 sql, (rs, n) -> mapLatestFlowReadingRecord(rs), readingId);
         return rows.stream().findFirst();
@@ -2111,13 +2165,13 @@ public class TelemetryTenantRepository {
         }
         String timeColumn = resolveFlowReadingTimeColumn(schemaName);
         StringBuilder sql = new StringBuilder(String.format("""
-                SELECT id, scheme_id, created_by, correlation_id, extracted_reading, confirmed_reading, image_url, reading_date, channel_id, %s AS submitted_unit, %s AS reading_time, quarantine_reason, updated_at
+                SELECT id, scheme_id, created_by, correlation_id, extracted_reading, confirmed_reading, image_url, reading_date, channel_id, %s AS submitted_unit, %s AS reading_time, quarantine_reason, %s AS ingestion_source, updated_at
                 FROM %s.flow_reading_table
                 WHERE reading_date BETWEEN ? AND ?
                   AND quarantine_reason <> 0
                   AND COALESCE(channel_id, 1) = ?
                   AND deleted_at IS NULL
-                """, submittedUnitColumn(schemaName), timeColumn, schemaName));
+                """, submittedUnitColumn(schemaName), timeColumn, ingestionSourceColumn(schemaName), schemaName));
         List<Object> params = new ArrayList<>(List.of(fromDate, toDate, ReadingChannel.BFM.getCode()));
         if (schemeId != null) {
             sql.append(" AND scheme_id = ?");
@@ -2260,13 +2314,14 @@ public class TelemetryTenantRepository {
         validateSchemaName(schemaName);
         String timeColumn = resolveFlowReadingTimeColumn(schemaName);
         String sql = String.format("""
-                SELECT id, scheme_id, created_by, correlation_id, extracted_reading, confirmed_reading, image_url, reading_date, channel_id, %s AS submitted_unit, %s AS reading_time, %s AS quarantine_reason, updated_at
+                SELECT id, scheme_id, created_by, correlation_id, extracted_reading, confirmed_reading, image_url, reading_date, channel_id, %s AS submitted_unit, %s AS reading_time, %s AS quarantine_reason, %s AS ingestion_source, updated_at
                 FROM %s.flow_reading_table
                 WHERE created_by = ?
                   AND deleted_at IS NULL
                 ORDER BY reading_date DESC, %s DESC NULLS LAST, id DESC
                 LIMIT 1
-                """, submittedUnitColumn(schemaName), timeColumn, quarantineReasonColumn(schemaName), schemaName,
+                """, submittedUnitColumn(schemaName), timeColumn, quarantineReasonColumn(schemaName),
+                ingestionSourceColumn(schemaName), schemaName,
                 timeColumn);
         List<TelemetryLatestFlowReadingRecord> rows = jdbcTemplate.query(
                 sql, (rs, n) -> mapLatestFlowReadingRecord(rs), operatorId);
@@ -2288,6 +2343,7 @@ public class TelemetryTenantRepository {
                 toInteger(rs.getObject("channel_id")),
                 rs.getString("submitted_unit"),
                 toInteger(rs.getObject("quarantine_reason")),
+                toInteger(rs.getObject("ingestion_source")),
                 rs.getObject("updated_at", LocalDateTime.class)
         );
     }
@@ -2304,7 +2360,7 @@ public class TelemetryTenantRepository {
         validateSchemaName(schemaName);
         String timeColumn = resolveFlowReadingTimeColumn(schemaName);
         String sql = String.format("""
-                SELECT id, scheme_id, created_by, correlation_id, extracted_reading, confirmed_reading, image_url, reading_date, channel_id, %s AS submitted_unit, %s AS reading_time, %s AS quarantine_reason, updated_at
+                SELECT id, scheme_id, created_by, correlation_id, extracted_reading, confirmed_reading, image_url, reading_date, channel_id, %s AS submitted_unit, %s AS reading_time, %s AS quarantine_reason, %s AS ingestion_source, updated_at
                 FROM %s.flow_reading_table
                 WHERE scheme_id = ?
                   AND created_by = ?
@@ -2313,7 +2369,8 @@ public class TelemetryTenantRepository {
                   AND deleted_at IS NULL
                 ORDER BY reading_date DESC, %s DESC, id DESC
                 LIMIT 1
-                """, submittedUnitColumn(schemaName), timeColumn, quarantineReasonColumn(schemaName), schemaName,
+                """, submittedUnitColumn(schemaName), timeColumn, quarantineReasonColumn(schemaName),
+                ingestionSourceColumn(schemaName), schemaName,
                 timeColumn);
         List<TelemetryLatestFlowReadingRecord> rows = jdbcTemplate.query(
                 sql, (rs, n) -> mapLatestFlowReadingRecord(rs), schemeId, operatorId, beforeDate);

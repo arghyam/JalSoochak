@@ -83,7 +83,7 @@ class QuarantinedReadingReleaseServiceTest {
         return new TelemetryLatestFlowReadingRecord(
                 id, SCHEME_ID, OPERATOR_ID, "corr-" + id, BigDecimal.ZERO, new BigDecimal(confirmed), "",
                 readingDate, readingDate.atTime(9, 30), ReadingChannel.BFM.getCode(), "m3",
-                QuarantineReason.IMPLAUSIBLE_WATER_SUPPLY, null);
+                QuarantineReason.IMPLAUSIBLE_WATER_SUPPLY, 0, null);
     }
 
     private void tenantSchema() {
@@ -252,7 +252,7 @@ class QuarantinedReadingReleaseServiceTest {
         TelemetryLatestFlowReadingRecord noValue = new TelemetryLatestFlowReadingRecord(
                 5L, SCHEME_ID, OPERATOR_ID, "corr-5", BigDecimal.ZERO, null, "",
                 LocalDate.of(2026, 9, 7), LocalDate.of(2026, 9, 7).atTime(9, 30), ReadingChannel.BFM.getCode(), "m3",
-                QuarantineReason.IMPLAUSIBLE_WATER_SUPPLY, null);
+                QuarantineReason.IMPLAUSIBLE_WATER_SUPPLY, 0, null);
         TelemetryLatestFlowReadingRecord next = quarantined(6L, LocalDate.of(2026, 9, 8), "1050");
         quarantinedReadings(noValue, next);
         assessedAs(next, ACCEPTED);

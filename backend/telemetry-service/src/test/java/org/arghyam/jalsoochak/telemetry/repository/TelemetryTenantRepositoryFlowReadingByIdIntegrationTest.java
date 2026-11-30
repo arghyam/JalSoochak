@@ -54,8 +54,8 @@ class TelemetryTenantRepositoryFlowReadingByIdIntegrationTest {
 
         jdbcTemplate.update("INSERT INTO " + MIGRATED_SCHEMA + ".flow_reading_table "
                         + "(id, scheme_id, reading_at, reading_date, extracted_reading, confirmed_reading, "
-                        + " correlation_id, channel_id, image_url, created_by, quarantine_reason) "
-                        + "VALUES (?, ?, ?, ?, 118.5, 120.25, 'corr-live', 2, 'https://img/1.jpg', ?, 1)",
+                        + " correlation_id, channel_id, image_url, created_by, quarantine_reason, ingestion_source) "
+                        + "VALUES (?, ?, ?, ?, 118.5, 120.25, 'corr-live', 2, 'https://img/1.jpg', ?, 1, 4)",
                 LIVE_ROW, SCHEME, READING_AT, DAY, OPERATOR);
         jdbcTemplate.update("INSERT INTO " + MIGRATED_SCHEMA + ".flow_reading_table "
                         + "(id, scheme_id, reading_at, reading_date, extracted_reading, confirmed_reading, "
@@ -93,6 +93,7 @@ class TelemetryTenantRepositoryFlowReadingByIdIntegrationTest {
         assertEquals(READING_AT, row.readingAt());
         assertEquals(ReadingChannel.ELM.getCode(), row.channel());
         assertEquals(1, row.quarantineReason());
+        assertEquals(4, row.ingestionSource());
         assertEquals(jdbcTemplate.queryForObject("SELECT updated_at FROM " + MIGRATED_SCHEMA
                 + ".flow_reading_table WHERE id = ?", LocalDateTime.class, LIVE_ROW), row.updatedAt());
     }
@@ -107,7 +108,7 @@ class TelemetryTenantRepositoryFlowReadingByIdIntegrationTest {
         assertTrue(repository().findFlowReadingById(MIGRATED_SCHEMA, 404L).isEmpty());
     }
 
-    /** A pre-V40 schema has no quarantine column; the lookup must still work there. */
+    /** A pre-V31 schema has no quarantine or ingestion-source column; the lookup must still work there. */
     @Test
     void readsARowFromAPreQuarantineSchema() {
         Optional<TelemetryLatestFlowReadingRecord> row =
@@ -117,5 +118,6 @@ class TelemetryTenantRepositoryFlowReadingByIdIntegrationTest {
         assertEquals(0, row.get().confirmedReading().compareTo(new BigDecimal("140")));
         assertNull(row.get().channel());
         assertNull(row.get().quarantineReason());
+        assertNull(row.get().ingestionSource());
     }
 }

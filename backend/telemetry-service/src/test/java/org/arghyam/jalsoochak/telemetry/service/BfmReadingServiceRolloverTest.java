@@ -24,6 +24,7 @@ import org.arghyam.jalsoochak.telemetry.util.ReadingTime;
 import org.arghyam.jalsoochak.telemetry.service.capture.ManualReadingMaxValues;
 import org.arghyam.jalsoochak.telemetry.service.capture.ImageReadingCapture;
 import org.arghyam.jalsoochak.telemetry.service.capture.PduDayLimit;
+import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuard;
 import org.arghyam.jalsoochak.telemetry.service.capture.SubmittedValueCapture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -87,6 +88,8 @@ class BfmReadingServiceRolloverTest {
     private OperatorContextService operatorContextService;
     @Mock
     private ReadingChannelResolver readingChannelResolver;
+    @Mock
+    private ReadingBelowPreviousGuard readingBelowPreviousGuard;
 
     private BfmReadingService service;
     private final TelemetryOperator operator =
@@ -114,6 +117,7 @@ class BfmReadingServiceRolloverTest {
                 new SubmittedValueCapture(mock(ManualReadingMaxValues.class)),
                 pduDayLimit,
                 calculationParametersSnapshotter,
+                readingBelowPreviousGuard,
                 null);
         lenient().when(readingChannelResolver.resolve(any(), any(), any())).thenReturn(ReadingChannel.BFM);
     }
@@ -148,6 +152,27 @@ class BfmReadingServiceRolloverTest {
 
         verify(repo).applyConfirmedReadingSource(eq(SCHEMA), eq(99L),
                 eq(RolloverResolutionService.SOURCE_ROLLOVER_RESOLVED), anyString());
+    }
+
+    @Test
+    void theBelowPreviousGuardJudgesTheResolvedValueNotTheModelPick() {
+        OcrReadingResult ocr = ocr("0250", "250",
+                new RolloverPosition(2, 2, new BigDecimal("0.55"), 1, new BigDecimal("0.45")));
+        stubCommon(ocr);
+        when(repo.findRecentDailyConfirmedReadings(
+                eq(SCHEMA), eq(10L), eq(ReadingChannel.BFM), eq(MeterRegister.STANDARD), isNull(), anyInt()))
+                .thenReturn(history(100, 110, 120, 130, 140));
+        when(repo.createFlowReading(anyString(), anyLong(), anyLong(), any(LocalDateTime.class),
+                any(BigDecimal.class), any(BigDecimal.class), anyString(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new FlowReadingVersion(99L, null));
+
+        service.createReading(request(), SCHEMA, operator, "919999999999", false);
+
+        ArgumentCaptor<ReadingBelowPreviousGuard.ProposedReading> proposed =
+                ArgumentCaptor.forClass(ReadingBelowPreviousGuard.ProposedReading.class);
+        verify(readingBelowPreviousGuard).check(proposed.capture());
+        assertEquals(0, proposed.getValue().value().compareTo(new BigDecimal("150")), "judged as stored");
+        assertEquals(0, proposed.getValue().aiReading().compareTo(new BigDecimal("250")), "the model's pick");
     }
 
     @Test
@@ -191,7 +216,7 @@ class BfmReadingServiceRolloverTest {
                     99L, 10L, 1L, "corr-1",
                     new BigDecimal("250"),  // extracted (model)
                     new BigDecimal("150"),  // confirmed (resolver's value)
-                    IMAGE_URL, ReadingTime.today(), ReadingTime.now(), ReadingChannel.BFM.getCode(), null, 0, null);
+                    IMAGE_URL, ReadingTime.today(), ReadingTime.now(), ReadingChannel.BFM.getCode(), null, 0, 0, null);
             when(repo.findFlowReadingDetailsByCorrelationId(SCHEMA, "corr-1"))
                     .thenReturn(Optional.of(reading));
             when(repo.findOperatorById(SCHEMA, 1L)).thenReturn(Optional.of(operator));
@@ -218,7 +243,7 @@ class BfmReadingServiceRolloverTest {
                     99L, 10L, 1L, "corr-1",
                     new BigDecimal("250"),  // extracted (model)
                     new BigDecimal("150"),  // confirmed (resolver's value)
-                    IMAGE_URL, ReadingTime.today(), ReadingTime.now(), ReadingChannel.BFM.getCode(), null, 0, null);
+                    IMAGE_URL, ReadingTime.today(), ReadingTime.now(), ReadingChannel.BFM.getCode(), null, 0, 0, null);
             when(repo.findFlowReadingDetailsByCorrelationId(SCHEMA, "corr-1"))
                     .thenReturn(Optional.of(reading));
             when(repo.findOperatorById(SCHEMA, 1L)).thenReturn(Optional.of(operator));

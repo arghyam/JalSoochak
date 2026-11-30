@@ -143,4 +143,13 @@ class ReadingChannelTest {
         assertThat(ReadingChannel.IOT.supportsImageReading()).isFalse();
         assertThat(ReadingChannel.MAN.supportsImageReading()).isFalse();
     }
+
+    @Test
+    void isCumulative_onlyForTheMeterChannels() {
+        assertThat(ReadingChannel.BFM.isCumulative()).isTrue();
+        assertThat(ReadingChannel.ELM.isCumulative()).isTrue();
+        assertThat(ReadingChannel.PDU.isCumulative()).isFalse();
+        assertThat(ReadingChannel.IOT.isCumulative()).isFalse();
+        assertThat(ReadingChannel.MAN.isCumulative()).isFalse();
+    }
 }

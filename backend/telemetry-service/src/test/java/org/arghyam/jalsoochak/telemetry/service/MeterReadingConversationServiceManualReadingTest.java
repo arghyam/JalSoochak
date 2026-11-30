@@ -6,6 +6,7 @@ import org.arghyam.jalsoochak.telemetry.channel.ReadingChannelResolver;
 import org.arghyam.jalsoochak.telemetry.channel.ReportingChannel;
 import org.arghyam.jalsoochak.telemetry.dto.requests.ManualReadingRequest;
 import org.arghyam.jalsoochak.telemetry.dto.response.CreateReadingResponse;
+import org.arghyam.jalsoochak.telemetry.dto.response.TelemetryErrorCode;
 import org.arghyam.jalsoochak.telemetry.event.TelemetryEventPublisher;
 import org.arghyam.jalsoochak.telemetry.repository.TenantConfigRepository;
 import org.arghyam.jalsoochak.telemetry.repository.TelemetryFlowReadingDetails;
@@ -18,6 +19,7 @@ import org.arghyam.jalsoochak.telemetry.repository.TelemetryTenantRepository;
 import org.arghyam.jalsoochak.telemetry.service.capture.ManualReadingMaxValues;
 import org.arghyam.jalsoochak.telemetry.service.capture.PduDayLimit;
 import org.arghyam.jalsoochak.telemetry.service.capture.PduDayLimitFixtures;
+import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuard;
 import org.arghyam.jalsoochak.telemetry.service.capture.SubmittedValueCapture;
 import org.arghyam.jalsoochak.telemetry.util.ReadingTime;
 import org.junit.jupiter.api.BeforeEach;
@@ -105,6 +107,9 @@ class MeterReadingConversationServiceManualReadingTest {
 
     @Mock
     private ConversationSchemeResolver conversationSchemeResolver;
+
+    @Mock
+    private ReadingBelowPreviousGuard readingBelowPreviousGuard;
 
     @Spy
     private ConversationMessageResolver messageResolver = ConversationMessageResolverFixtures.real();
@@ -923,7 +928,7 @@ class MeterReadingConversationServiceManualReadingTest {
         stubAcceptedManualReading();
         when(telemetryTenantRepository.findLatestPendingMeterChangeRecord("tenant_test", 10L, 1L))
                 .thenReturn(Optional.of(new TelemetryPendingMeterChangeRecord(
-                        88L, "mc-1", 1L, new BigDecimal("140"))));
+                        88L, "mc-1", 1L, new BigDecimal("140"), ReadingTime.today())));
 
         CreateReadingResponse resp = service.manualReadingMessage(ManualReadingRequest.builder()
                 .contactId("919999999999")
@@ -1062,7 +1067,7 @@ class MeterReadingConversationServiceManualReadingTest {
         stubAcceptedManualReading();
         when(telemetryTenantRepository.findLatestPendingMeterChangeRecord("tenant_test", 10L, 1L))
                 .thenReturn(Optional.of(new TelemetryPendingMeterChangeRecord(
-                        88L, "mc-1", 1L, new BigDecimal("140"))));
+                        88L, "mc-1", 1L, new BigDecimal("140"), ReadingTime.today())));
         when(manualReadingMaxValues.maxFor(ArgumentMatchers.eq(1), any())).thenReturn(Optional.of(new BigDecimal("150")));
 
         CreateReadingResponse resp = service.manualReadingMessage(ManualReadingRequest.builder()
@@ -1223,6 +1228,103 @@ class MeterReadingConversationServiceManualReadingTest {
         assertEquals(true, resp.isSuccess());
         verify(telemetryTenantRepository).updateConfirmedReading("tenant_test", 99L, new BigDecimal("123"), 1L,
                 RolloverResolutionService.SOURCE_MANUAL, "m3", ReportingChannel.WHATSAPP);
+    }
+
+    @Test
+    void aTypedReadingBelowThePreviousOneIsRefusedWithBothValuesAndNothingIsWritten() {
+        TelemetryOperatorWithSchema operatorWithSchema = new TelemetryOperatorWithSchema(
+                "tenant_test",
+                new TelemetryOperator(1L, 1, "op", "op@example.com", "919999999999", null)
+        );
+        when(operatorContextService.resolveOperatorWithSchema("919999999999")).thenReturn(operatorWithSchema);
+        when(operatorContextService.resolveOperatorLanguage(operatorWithSchema, 1)).thenReturn("en");
+        when(localizationService.normalizeLanguageKey("en")).thenReturn("english");
+        when(conversationSchemeResolver.require(operatorWithSchema)).thenReturn(10L);
+        when(readingBelowPreviousGuard.check(any())).thenReturn(Optional.of(new ReadingBelowPreviousGuard.Rejection(
+                new BigDecimal("950.50"), new BigDecimal("1000.000"))));
+
+        CreateReadingResponse resp = service.manualReadingMessage(ManualReadingRequest.builder()
+                .contactId("919999999999")
+                .manualReading("950.5")
+                .correlationId("manual-1")
+                .build());
+
+        assertEquals(false, resp.isSuccess());
+        assertEquals("REJECTED", resp.getQualityStatus());
+        assertEquals(TelemetryErrorCode.READING_BELOW_PREVIOUS, resp.getErrorCode());
+        assertEquals("Reading cannot be less than previous confirmed reading. "
+                + "Submitted reading: 950.5. Previous reading: 1000.", resp.getMessage());
+        assertEquals("manual-1", resp.getCorrelationId());
+        assertEquals(new BigDecimal("1000.000"), resp.getLastConfirmedReading());
+        verify(telemetryTenantRepository, never()).updateConfirmedReading(
+                anyString(), anyLong(), any(), anyLong(), any(), any(), any());
+        verify(telemetryTenantRepository, never()).persistFlowReadingWithTracking(anyString(), any(), anyLong(),
+                anyLong(), any(), any(), any(), anyString(), any(), any(), any(), anyInt(), any(), any(), any(),
+                any(), any(), any(), any(), any());
+        verify(readingRepublisher, never()).republish(anyString(), any(), anyLong());
+        // The guard has recorded the READING_LESS_THAN_PREVIOUS anomaly; no MANUAL_OVERRIDE follows it.
+        verify(telemetryTenantRepository, never()).createTenantAnomalyRecord(anyString(), any());
+        verify(telemetryEventPublisher, never()).publishAnomalyRecorded(any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aTypedReadingOnAPendingRowIsJudgedOnThatRowsDayWithTheMeterChangeAndItsAiReading() {
+        // The value is written over the pending row, which keeps its own day; analytics measures the
+        // value from the reading before that day, so the guard must too.
+        LocalDate pendingDay = ReadingTime.today().minusDays(3);
+        stubAcceptedManualReading();
+        when(telemetryTenantRepository.findLatestPendingMeterChangeRecord("tenant_test", 10L, 1L))
+                .thenReturn(Optional.of(new TelemetryPendingMeterChangeRecord(
+                        55L, "pending-1", 1L, new BigDecimal("12"), pendingDay)));
+
+        CreateReadingResponse resp = service.manualReadingMessage(ManualReadingRequest.builder()
+                .contactId("919999999999")
+                .manualReading("15")
+                .isMeterReplaced(true)
+                .build());
+
+        assertEquals(true, resp.isSuccess());
+        verify(readingBelowPreviousGuard).check(ReadingBelowPreviousGuard.ProposedReading.builder()
+                .schemaName("tenant_test")
+                .tenantId(1)
+                .operatorId(1L)
+                .schemeId(10L)
+                .channel(ReadingChannel.BFM)
+                .register(MeterRegister.STANDARD)
+                .readingDate(pendingDay)
+                .value(new BigDecimal("15"))
+                .meterReplaced(true)
+                .path(ReadingBelowPreviousGuard.Path.WHATSAPP_TYPED)
+                .aiReading(new BigDecimal("12"))
+                .build());
+    }
+
+    @Test
+    void aTypedReadingWithNoPendingRowIsJudgedOnToday() {
+        stubAcceptedManualReading();
+        when(telemetryTenantRepository.persistFlowReadingWithTracking(anyString(), any(), anyLong(), anyLong(),
+                any(), any(), any(), anyString(), any(), anyString(), any(), anyInt(), any(), any(), any(), any(),
+                any(), any(), any(), any()))
+                .thenReturn(new FlowReadingVersion(4242L, null));
+
+        CreateReadingResponse resp = service.manualReadingMessage(ManualReadingRequest.builder()
+                .contactId("919999999999")
+                .manualReading("15")
+                .build());
+
+        assertEquals(true, resp.isSuccess());
+        verify(readingBelowPreviousGuard).check(ReadingBelowPreviousGuard.ProposedReading.builder()
+                .schemaName("tenant_test")
+                .tenantId(1)
+                .operatorId(1L)
+                .schemeId(10L)
+                .channel(ReadingChannel.BFM)
+                .register(MeterRegister.STANDARD)
+                .readingDate(ReadingTime.today())
+                .value(new BigDecimal("15"))
+                .path(ReadingBelowPreviousGuard.Path.WHATSAPP_TYPED)
+                .build());
     }
 
     /** Everything an accepted manual reading needs apart from the row it lands on. */

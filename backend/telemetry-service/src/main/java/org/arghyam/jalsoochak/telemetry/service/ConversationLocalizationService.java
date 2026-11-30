@@ -15,8 +15,9 @@ import java.util.regex.Pattern;
 @Service
 @Slf4j
 public class ConversationLocalizationService {
+    /** Numbers only: a meter total is often a decimal, whose point isn't the sentence's full stop. */
     private static final Pattern SUBMITTED_PREVIOUS_PATTERN = Pattern.compile(
-            "(?i)submitted\\s+reading:\\s*([^\\.]+)\\.\\s*previous\\s+reading:\\s*([^\\.]+)\\.?"
+            "(?i)submitted\\s+reading:\\s*(\\d+(?:\\.\\d+)?)\\.\\s*previous\\s+reading:\\s*(\\d+(?:\\.\\d+)?)"
     );
     /** Only the number: BfmReadingService writes the last confirmed reading straight after it, with no full stop. */
     private static final Pattern EXTRACTED_READING_PATTERN = Pattern.compile(

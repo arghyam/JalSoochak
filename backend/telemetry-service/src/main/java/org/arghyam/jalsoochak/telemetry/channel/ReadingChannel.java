@@ -80,6 +80,18 @@ public enum ReadingChannel {
     }
 
     /**
+     * Whether a reading on this channel is a meter's running total, which can only stay level or rise
+     * until the meter is replaced. BFM and ELM readings are; a PDU reading is one run's duration, and
+     * IOT and MAN have no reading defined yet.
+     */
+    public boolean isCumulative() {
+        return switch (this) {
+            case BFM, ELM -> true;
+            case PDU, IOT, MAN -> false;
+        };
+    }
+
+    /**
      * Maps a stored {@code channel_value} to a {@link ReadingChannel}, defaulting to
      * {@link #BFM} for null/blank/unrecognised values. Matching is tolerant: it accepts
      * the canonical short code (e.g. {@code "BFM"}) as well as common labels left over

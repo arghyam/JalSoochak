@@ -21,6 +21,8 @@ import java.time.LocalDateTime;
  *        refused correction writes nothing and an accepted one clears the flag unconditionally,
  *        whatever the row's prior state. Keeping it out of the control flow is what stops
  *        state-dependent branching, and the store divergence it caused, from creeping back in.
+ * @param ingestionSource the row's {@link org.arghyam.jalsoochak.telemetry.service.IngestionSource} bitmask;
+ *        {@code null} on a pre-V31 tenant schema
  * @param updatedAt the row's version, read in the same statement as the values beside it, so a
  *        republish never pairs one write's values with another write's version
  */
@@ -37,6 +39,7 @@ public record TelemetryLatestFlowReadingRecord(
         Integer channel,
         String submittedUnit,
         Integer quarantineReason,
+        Integer ingestionSource,
         LocalDateTime updatedAt
 ) {
 }

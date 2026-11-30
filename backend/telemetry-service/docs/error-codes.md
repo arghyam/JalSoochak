@@ -27,3 +27,4 @@ The closed set of supported values is defined by `TelemetryErrorCode`:
 | `BAD_REQUEST` | The request was rejected and no more specific bad-request code applies. |
 | `REQUEST_FAILED` | The request failed and no more specific code applies. |
 | `ABNORMAL_READING` | The reading is not usable: its implied daily volume is implausible for the scheme, or a PDU run (or a scheme's PDU runs on one day) exceeds 1,440 minutes. Deliberately vague; the message never echoes the limit. |
+| `READING_BELOW_PREVIOUS` | A BFM or ELM reading is lower than the scheme's last confirmed reading before its day, and the tenant enforces that check. Neither the message nor `lastConfirmedReading` carries the previous reading. |

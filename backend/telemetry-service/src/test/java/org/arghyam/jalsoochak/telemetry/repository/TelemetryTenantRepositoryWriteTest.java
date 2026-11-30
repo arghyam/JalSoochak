@@ -601,10 +601,14 @@ class TelemetryTenantRepositoryWriteTest extends AbstractTelemetryTenantReposito
         void findLatestPendingMeterChangeRecordMapsProjection() {
             onQuery("meter_change_reason IS NOT NULL", row(
                     "id", 5L, "correlation_id", "meter-change-1",
-                    "created_by", 2L, "extracted_reading", BigDecimal.ZERO));
+                    "created_by", 2L, "extracted_reading", BigDecimal.ZERO,
+                    "reading_date", LocalDate.of(2026, 3, 1)));
 
             assertThat(repository.findLatestPendingMeterChangeRecord(SCHEMA, 7L, 2L))
-                    .hasValueSatisfying(r -> assertThat(r.correlationId()).isEqualTo("meter-change-1"));
+                    .hasValueSatisfying(r -> {
+                        assertThat(r.correlationId()).isEqualTo("meter-change-1");
+                        assertThat(r.readingDate()).isEqualTo(LocalDate.of(2026, 3, 1));
+                    });
         }
 
         @Test
@@ -620,10 +624,12 @@ class TelemetryTenantRepositoryWriteTest extends AbstractTelemetryTenantReposito
         void findPendingMeterChangeRecordByCorrelationMapsProjection() {
             onQuery("correlation_id = ?", row(
                     "id", 7L, "correlation_id", "meter-change-2",
-                    "created_by", 2L, "extracted_reading", BigDecimal.ZERO));
+                    "created_by", 2L, "extracted_reading", BigDecimal.ZERO,
+                    "reading_date", LocalDate.of(2026, 3, 1)));
 
             assertThat(repository.findPendingMeterChangeRecordByCorrelation(
-                    SCHEMA, 7L, 2L, "meter-change-2")).isPresent();
+                    SCHEMA, 7L, 2L, "meter-change-2"))
+                    .hasValueSatisfying(r -> assertThat(r.readingDate()).isEqualTo(LocalDate.of(2026, 3, 1)));
         }
 
         @Test

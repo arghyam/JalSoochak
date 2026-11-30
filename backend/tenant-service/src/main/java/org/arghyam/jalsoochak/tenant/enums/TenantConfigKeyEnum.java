@@ -309,6 +309,19 @@ public enum TenantConfigKeyEnum implements ConfigKey {
     TENANT_MANUAL_READING_MAX_VALUE(ConfigType.GENERIC, ManualReadingMaxValueConfigDTO.class, false, false, false),
 
     /**
+     * What happens to a cumulative meter reading (BFM, ELM) lower than the scheme's last confirmed
+     * reading before that day, overriding the system-level {@code READING_BELOW_PREVIOUS_CHECK}. Format:
+     * { value: "AUDIT" }, one of the {@link ReadingBelowPreviousCheckMode} names in any case, stored in
+     * upper case. An equal reading is always accepted.
+     * <p>
+     * Checked on operator submissions (WhatsApp) and the partner API; officer corrections are not.
+     * <p>
+     * Optional: unset at both levels means OFF. telemetry-service reads it when a reading is submitted,
+     * so no event beyond TENANT_CONFIG_UPDATED is published.
+     */
+    TENANT_READING_BELOW_PREVIOUS_CHECK(ConfigType.GENERIC, SimpleConfigValueDTO.class, false, false, false),
+
+    /**
      * The email account this tenant's own mail is sent through (SendGrid or SMTP), including the
      * from address and the account's template ids. Credentials are NOT here — they live encrypted
      * in {@code common_schema.tenant_provider_secret} and their location is derived by the server.
