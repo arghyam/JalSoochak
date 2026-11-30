@@ -295,9 +295,22 @@ class MeterReadingConversationServiceUpdatePreviousReadingTest {
                 .register(MeterRegister.APPARENT_ENERGY)
                 .readingDate(TARGET_DATE)
                 .value(new BigDecimal("5310.4"))
+                .ingestionSource(IngestionSource.NORMAL)
                 .excludeReadingId(22L)
                 .path(ReadingBelowPreviousGuard.Path.WHATSAPP_UPDATE_PREVIOUS)
                 .build());
+    }
+
+    @Test
+    void aCorrectionCarriesItsRowsIngestionSourceSoALenientRowIsJudgedAsOnTheApi() {
+        targetRow(ReadingChannel.BFM, null, "1100", IngestionSource.UNKNOWN_SCHEME);
+
+        update("1110");
+
+        ArgumentCaptor<ReadingBelowPreviousGuard.ProposedReading> proposed =
+                ArgumentCaptor.forClass(ReadingBelowPreviousGuard.ProposedReading.class);
+        verify(readingBelowPreviousGuard).check(proposed.capture());
+        assertEquals(IngestionSource.UNKNOWN_SCHEME, proposed.getValue().ingestionSource());
     }
 
     private void targetRow(ReadingChannel channel, String confirmedReading) {
@@ -305,11 +318,16 @@ class MeterReadingConversationServiceUpdatePreviousReadingTest {
     }
 
     private void targetRow(ReadingChannel channel, String submittedUnit, String confirmedReading) {
+        targetRow(channel, submittedUnit, confirmedReading, IngestionSource.NORMAL);
+    }
+
+    private void targetRow(ReadingChannel channel, String submittedUnit, String confirmedReading,
+                           Integer ingestionSource) {
         when(telemetryTenantRepository.findLatestCompletedFlowReadingBeforeDate("tenant_test", 10L, 1L, ReadingTime.today()))
                 .thenReturn(Optional.of(new TelemetryLatestFlowReadingRecord(
                         22L, 10L, 1L, "corr-2", BigDecimal.ZERO, new BigDecimal(confirmedReading), "",
                         TARGET_DATE, TARGET_DATE.atTime(7, 0), channel == null ? null : channel.getCode(),
-                        submittedUnit, 0, 0, TARGET_DATE.atTime(7, 0))));
+                        submittedUnit, 0, ingestionSource, TARGET_DATE.atTime(7, 0))));
     }
 
     private CreateReadingResponse update(String reading) {

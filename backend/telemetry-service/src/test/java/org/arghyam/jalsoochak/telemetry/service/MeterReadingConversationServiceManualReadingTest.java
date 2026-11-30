@@ -928,7 +928,7 @@ class MeterReadingConversationServiceManualReadingTest {
         stubAcceptedManualReading();
         when(telemetryTenantRepository.findLatestPendingMeterChangeRecord("tenant_test", 10L, 1L))
                 .thenReturn(Optional.of(new TelemetryPendingMeterChangeRecord(
-                        88L, "mc-1", 1L, new BigDecimal("140"))));
+                        88L, "mc-1", 1L, new BigDecimal("140"), ReadingTime.today())));
 
         CreateReadingResponse resp = service.manualReadingMessage(ManualReadingRequest.builder()
                 .contactId("919999999999")
@@ -1067,7 +1067,7 @@ class MeterReadingConversationServiceManualReadingTest {
         stubAcceptedManualReading();
         when(telemetryTenantRepository.findLatestPendingMeterChangeRecord("tenant_test", 10L, 1L))
                 .thenReturn(Optional.of(new TelemetryPendingMeterChangeRecord(
-                        88L, "mc-1", 1L, new BigDecimal("140"))));
+                        88L, "mc-1", 1L, new BigDecimal("140"), ReadingTime.today())));
         when(manualReadingMaxValues.maxFor(ArgumentMatchers.eq(1), any())).thenReturn(Optional.of(new BigDecimal("150")));
 
         CreateReadingResponse resp = service.manualReadingMessage(ManualReadingRequest.builder()
@@ -1269,11 +1269,14 @@ class MeterReadingConversationServiceManualReadingTest {
     }
 
     @Test
-    void aTypedReadingIsJudgedOnTodayWithTheMeterChangeAndThePendingRowsAiReading() {
+    void aTypedReadingOnAPendingRowIsJudgedOnThatRowsDayWithTheMeterChangeAndItsAiReading() {
+        // The value is written over the pending row, which keeps its own day; analytics measures the
+        // value from the reading before that day, so the guard must too.
+        LocalDate pendingDay = ReadingTime.today().minusDays(3);
         stubAcceptedManualReading();
         when(telemetryTenantRepository.findLatestPendingMeterChangeRecord("tenant_test", 10L, 1L))
                 .thenReturn(Optional.of(new TelemetryPendingMeterChangeRecord(
-                        55L, "pending-1", 1L, new BigDecimal("12"))));
+                        55L, "pending-1", 1L, new BigDecimal("12"), pendingDay)));
 
         CreateReadingResponse resp = service.manualReadingMessage(ManualReadingRequest.builder()
                 .contactId("919999999999")
@@ -1289,11 +1292,38 @@ class MeterReadingConversationServiceManualReadingTest {
                 .schemeId(10L)
                 .channel(ReadingChannel.BFM)
                 .register(MeterRegister.STANDARD)
-                .readingDate(ReadingTime.today())
+                .readingDate(pendingDay)
                 .value(new BigDecimal("15"))
                 .meterReplaced(true)
                 .path(ReadingBelowPreviousGuard.Path.WHATSAPP_TYPED)
                 .aiReading(new BigDecimal("12"))
+                .build());
+    }
+
+    @Test
+    void aTypedReadingWithNoPendingRowIsJudgedOnToday() {
+        stubAcceptedManualReading();
+        when(telemetryTenantRepository.persistFlowReadingWithTracking(anyString(), any(), anyLong(), anyLong(),
+                any(), any(), any(), anyString(), any(), anyString(), any(), anyInt(), any(), any(), any(), any(),
+                any(), any(), any(), any()))
+                .thenReturn(new FlowReadingVersion(4242L, null));
+
+        CreateReadingResponse resp = service.manualReadingMessage(ManualReadingRequest.builder()
+                .contactId("919999999999")
+                .manualReading("15")
+                .build());
+
+        assertEquals(true, resp.isSuccess());
+        verify(readingBelowPreviousGuard).check(ReadingBelowPreviousGuard.ProposedReading.builder()
+                .schemaName("tenant_test")
+                .tenantId(1)
+                .operatorId(1L)
+                .schemeId(10L)
+                .channel(ReadingChannel.BFM)
+                .register(MeterRegister.STANDARD)
+                .readingDate(ReadingTime.today())
+                .value(new BigDecimal("15"))
+                .path(ReadingBelowPreviousGuard.Path.WHATSAPP_TYPED)
                 .build());
     }
 

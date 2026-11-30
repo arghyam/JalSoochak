@@ -1289,7 +1289,7 @@ public class TelemetryTenantRepository {
                                                                                                 LocalDate readingDate) {
         validateSchemaName(schemaName);
         String sql = String.format("""
-                SELECT id, correlation_id, created_by, extracted_reading
+                SELECT id, correlation_id, created_by, extracted_reading, reading_date
                 FROM %s.flow_reading_table
                 WHERE scheme_id = ?
                   AND created_by = ?
@@ -1306,7 +1306,8 @@ public class TelemetryTenantRepository {
                         toLong(rs.getObject("id")),
                         rs.getString("correlation_id"),
                         toLong(rs.getObject("created_by")),
-                        rs.getBigDecimal("extracted_reading")
+                        rs.getBigDecimal("extracted_reading"),
+                        rs.getObject("reading_date", LocalDate.class)
                 ), schemeId, operatorId, readingDate);
         return rows.stream().findFirst();
     }
@@ -1314,7 +1315,7 @@ public class TelemetryTenantRepository {
     public Optional<TelemetryPendingMeterChangeRecord> findLatestPendingMeterChangeRecord(String schemaName, Long schemeId, Long operatorId) {
         validateSchemaName(schemaName);
         String sql = String.format("""
-                SELECT id, correlation_id, created_by, extracted_reading
+                SELECT id, correlation_id, created_by, extracted_reading, reading_date
                 FROM %s.flow_reading_table
                 WHERE scheme_id = ?
                   AND created_by = ?
@@ -1330,7 +1331,8 @@ public class TelemetryTenantRepository {
                         toLong(rs.getObject("id")),
                         rs.getString("correlation_id"),
                         toLong(rs.getObject("created_by")),
-                        rs.getBigDecimal("extracted_reading")
+                        rs.getBigDecimal("extracted_reading"),
+                        rs.getObject("reading_date", LocalDate.class)
                 ), schemeId, operatorId);
         return rows.stream().findFirst();
     }
@@ -1374,7 +1376,7 @@ public class TelemetryTenantRepository {
                                                                                                   String correlationId) {
         validateSchemaName(schemaName);
         String sql = String.format("""
-                SELECT id, correlation_id, created_by, extracted_reading
+                SELECT id, correlation_id, created_by, extracted_reading, reading_date
                 FROM %s.flow_reading_table
                 WHERE scheme_id = ?
                   AND created_by = ?
@@ -1390,7 +1392,8 @@ public class TelemetryTenantRepository {
                         toLong(rs.getObject("id")),
                         rs.getString("correlation_id"),
                         toLong(rs.getObject("created_by")),
-                        rs.getBigDecimal("extracted_reading")
+                        rs.getBigDecimal("extracted_reading"),
+                        rs.getObject("reading_date", LocalDate.class)
                 ), schemeId, operatorId, correlationId);
         return rows.stream().findFirst();
     }

@@ -1424,8 +1424,11 @@ public class MeterReadingConversationService {
             }
 
             BigDecimal effectiveConfirmedReading = captured.value();
-            // READING-BELOW-PREVIOUS: the guard reads its own baseline, the last reading before today,
-            // whichever one isManualReading picked above.
+            // READING-BELOW-PREVIOUS: the guard reads its own baseline, the last reading before the day
+            // the value is stored on, whichever one isManualReading picked above. That day is the pending
+            // row's when the value goes there: the row keeps its reading_date, which may be before today.
+            LocalDate storedReadingDate = pendingOpt.map(TelemetryPendingMeterChangeRecord::readingDate)
+                    .orElse(today);
             Optional<ReadingBelowPreviousGuard.Rejection> belowPrevious = readingBelowPreviousGuard.check(
                     ReadingBelowPreviousGuard.ProposedReading.builder()
                             .schemaName(operatorWithSchema.schemaName())
@@ -1434,7 +1437,7 @@ public class MeterReadingConversationService {
                             .schemeId(schemeId)
                             .channel(resolvedChannel)
                             .register(captured.register())
-                            .readingDate(today)
+                            .readingDate(storedReadingDate)
                             .value(effectiveConfirmedReading)
                             .meterReplaced(isMeterReplaced)
                             .path(ReadingBelowPreviousGuard.Path.WHATSAPP_TYPED)
@@ -1950,7 +1953,7 @@ public class MeterReadingConversationService {
             BigDecimal correctedReading = captured.value();
 
             // READING-BELOW-PREVIOUS: the corrected row is never its own baseline; it holds the value
-            // being replaced.
+            // being replaced. A lenient-ingestion row is skipped, as on the partner API's PUT.
             Optional<ReadingBelowPreviousGuard.Rejection> belowPrevious = readingBelowPreviousGuard.check(
                     ReadingBelowPreviousGuard.ProposedReading.builder()
                             .schemaName(operatorWithSchema.schemaName())
@@ -1961,6 +1964,7 @@ public class MeterReadingConversationService {
                             .register(captured.register())
                             .readingDate(targetDayRecord.readingDate())
                             .value(correctedReading)
+                            .ingestionSource(targetDayRecord.ingestionSource())
                             .excludeReadingId(targetDayRecord.id())
                             .path(ReadingBelowPreviousGuard.Path.WHATSAPP_UPDATE_PREVIOUS)
                             .build());

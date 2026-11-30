@@ -124,7 +124,9 @@ A stored value telemetry can't read means `OFF`, logged at WARN, and never falls
 
 **Baseline.** The latest confirmed, non-quarantined, non-zero reading on the same scheme, channel and
 register, strictly before the reading's day. An equal reading always passes. A correction is never
-judged against the row it replaces, and the register is the one the value will be stored on.
+judged against the row it replaces, and the register is the one the value will be stored on. The day
+is the one the value is stored on too: a typed reading written over a pending meter-change row keeps
+that row's `reading_date`, which can be before today.
 
 **Paths checked** (the metric's `path` tag):
 
@@ -148,7 +150,7 @@ text; Assamese falls back to English.
   end of its day, since that baseline is the old meter's
 - lenient-ingestion readings (`ingestion_source` other than NORMAL; see
   [lenient-ingestion-missing-scheme-operator.md](lenient-ingestion-missing-scheme-operator.md)), on PUT
-  as on POST, so a row accepted on POST can still be corrected
+  and the WhatsApp correction as on POST, so a row accepted on POST can still be corrected
 - officer corrections (`/staff`), quarantine release, backfill and reset: these are how a bad baseline
   gets fixed
 
