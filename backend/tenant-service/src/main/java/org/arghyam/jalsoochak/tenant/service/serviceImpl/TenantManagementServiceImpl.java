@@ -57,6 +57,7 @@ import org.arghyam.jalsoochak.tenant.dto.response.TenantResponseDTO;
 import org.arghyam.jalsoochak.tenant.dto.response.TenantSummaryResponseDTO;
 import org.arghyam.jalsoochak.tenant.service.ApiKeyService;
 import org.arghyam.jalsoochak.tenant.enums.ConfigStatusEnum;
+import org.arghyam.jalsoochak.tenant.enums.ReadingBelowPreviousCheckMode;
 import org.arghyam.jalsoochak.tenant.enums.RegionTypeEnum;
 import org.arghyam.jalsoochak.tenant.enums.TenantConfigKeyEnum;
 import org.arghyam.jalsoochak.tenant.enums.TenantConfigKeyEnum.ConfigType;
@@ -427,6 +428,15 @@ public class TenantManagementServiceImpl implements TenantManagementService {
                 }
                 ManualReadingMaxValueConfigDTO maxValuesDto = (ManualReadingMaxValueConfigDTO) dto;
                 maxValuesDto.setMaxValues(maxValuesDto.validatedMaxValues());
+            }
+
+            if (key == TenantConfigKeyEnum.TENANT_READING_BELOW_PREVIOUS_CHECK) {
+                // Stored, an unknown mode would read as OFF in telemetry without saying so.
+                if (dto == null) {
+                    throw new InvalidConfigValueException("TENANT_READING_BELOW_PREVIOUS_CHECK must not be null");
+                }
+                SimpleConfigValueDTO modeDto = (SimpleConfigValueDTO) dto;
+                modeDto.setValue(ReadingBelowPreviousCheckMode.fromValue(modeDto.getValue()).name());
             }
 
             if (key == TenantConfigKeyEnum.SITUATION_REPORT_LAYOUT) {

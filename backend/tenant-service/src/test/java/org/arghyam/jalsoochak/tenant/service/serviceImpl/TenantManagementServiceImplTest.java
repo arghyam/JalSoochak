@@ -1250,6 +1250,61 @@ class TenantManagementServiceImplTest {
         }
 
         @Test
+        @DisplayName("TENANT_READING_BELOW_PREVIOUS_CHECK stores the mode in upper case and publishes TENANT_CONFIG_UPDATED")
+        void testSetTenantConfigs_readingBelowPreviousCheck_storesUpperCaseMode() throws Exception {
+            Integer tenantId = 1;
+            TenantResponseDTO tenant = TenantResponseDTO.builder().id(tenantId).stateCode("TN")
+                    .status(TenantStatusEnum.ACTIVE.name()).build();
+            Map<TenantConfigKeyEnum, JsonNode> configs = new HashMap<>();
+            configs.put(TenantConfigKeyEnum.TENANT_READING_BELOW_PREVIOUS_CHECK,
+                    objectMapper.readTree("{\"value\":\" audit \"}"));
+            SetTenantConfigRequestDTO request = SetTenantConfigRequestDTO.builder().configs(configs).build();
+
+            when(tenantCommonRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
+            when(SecurityUtils.getCurrentUserUuid()).thenReturn("user-uuid");
+            when(tenantCommonRepository.findUserIdByUuid("user-uuid")).thenReturn(Optional.of(100));
+            ArgumentCaptor<String> serialized = ArgumentCaptor.forClass(String.class);
+            when(tenantCommonRepository.upsertConfig(eq(tenantId),
+                    eq(TenantConfigKeyEnum.TENANT_READING_BELOW_PREVIOUS_CHECK.name()), serialized.capture(), eq(100)))
+                    .thenAnswer(inv -> Optional.of(ConfigDTO.builder()
+                            .configKey(TenantConfigKeyEnum.TENANT_READING_BELOW_PREVIOUS_CHECK.name())
+                            .configValue(inv.getArgument(2))
+                            .build()));
+
+            TenantConfigResponseDTO result = tenantManagementService.setTenantConfigs(tenantId, request);
+
+            assertEquals("{\"value\":\"AUDIT\"}", serialized.getValue());
+            assertEquals("AUDIT", ((SimpleConfigValueDTO) result.getConfigs()
+                    .get(TenantConfigKeyEnum.TENANT_READING_BELOW_PREVIOUS_CHECK)).getValue());
+            // telemetry-service clears its cached tenant config on this event, so a change applies at once.
+            ArgumentCaptor<Object> event = ArgumentCaptor.forClass(Object.class);
+            verify(eventPublisher).publishEvent(event.capture());
+            assertTrue(((TenantConfigUpdatedEvent) event.getValue()).getConfigKeys()
+                    .contains(TenantConfigKeyEnum.TENANT_READING_BELOW_PREVIOUS_CHECK.name()));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"null", "{}", "{\"value\":\"\"}", "{\"value\":\"ON\"}", "{\"value\":\"true\"}"})
+        @DisplayName("TENANT_READING_BELOW_PREVIOUS_CHECK rejects a missing or unknown mode before it reaches the database")
+        void testSetTenantConfigs_readingBelowPreviousCheck_rejectsInvalidMode(String value) throws Exception {
+            Integer tenantId = 1;
+            TenantResponseDTO tenant = TenantResponseDTO.builder().id(tenantId).stateCode("TN")
+                    .status(TenantStatusEnum.ACTIVE.name()).build();
+            Map<TenantConfigKeyEnum, JsonNode> configs = new HashMap<>();
+            configs.put(TenantConfigKeyEnum.TENANT_READING_BELOW_PREVIOUS_CHECK, objectMapper.readTree(value));
+            SetTenantConfigRequestDTO request = SetTenantConfigRequestDTO.builder().configs(configs).build();
+
+            when(tenantCommonRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
+            when(SecurityUtils.getCurrentUserUuid()).thenReturn("user-uuid");
+            when(tenantCommonRepository.findUserIdByUuid("user-uuid")).thenReturn(Optional.of(100));
+
+            // Stored, an unknown mode would read as OFF in telemetry without saying so.
+            assertThrows(InvalidConfigValueException.class,
+                    () -> tenantManagementService.setTenantConfigs(tenantId, request));
+            verify(tenantCommonRepository, never()).upsertConfig(anyInt(), anyString(), anyString(), anyInt());
+        }
+
+        @Test
         @DisplayName("SITUATION_REPORT_LAYOUT stores a valid layout without nulls, keeps the role order, and publishes the update")
         void testSetTenantConfigs_situationReportLayout_storesValidLayout() throws Exception {
             Integer tenantId = 1;
