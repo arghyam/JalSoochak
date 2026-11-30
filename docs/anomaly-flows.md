@@ -105,11 +105,64 @@ If OCR cannot extract a valid meter reading from the uploaded image:
 
 #### Reading less than previous confirmed reading
 
-If the submitted or confirmed reading is lower than the latest confirmed reading for the scheme:
+A BFM or ELM meter's running total only stays level or rises until the meter is replaced, so a lower
+reading is a misread or mistyped one. `ReadingBelowPreviousGuard` decides what happens to it, by the
+tenant's mode:
 
-- a tenant anomaly row is created for `READING_LESS_THAN_PREVIOUS`
-- an `ANOMALY_RECORDED` event is published
-- the reading is rejected
+| Mode | Lower reading |
+| --- | --- |
+| `OFF` (default) | Accepted unchecked. No baseline is read. |
+| `AUDIT` | Accepted, then logged (WARN `reading_below_previous_would_reject`) and counted. No anomaly is recorded, so dashboards don't move. |
+| `ENFORCE` | Rejected; nothing is stored. A `READING_LESS_THAN_PREVIOUS` anomaly is written with no `flow_reading_id`, `ANOMALY_RECORDED` is published with a fresh correlation id, and WARN `reading_below_previous_rejected` is logged. |
+
+**Configuration.** The mode is the tenant's `TENANT_READING_BELOW_PREVIOUS_CHECK`, else the system's
+`READING_BELOW_PREVIOUS_CHECK` (tenant 0), else `OFF`. Both take `{"value":"AUDIT"}` and are written
+through `PUT /api/v1/tenants/{id}/config` and `PUT /api/v1/system/config` (Super User); tenant-service
+refuses an unknown mode. A tenant change applies to the next reading (`TENANT_CONFIG_UPDATED` clears
+telemetry's cache); a system change applies once `telemetry.cache.tenant-config.ttl-ms` (2 min) expires.
+A stored value telemetry can't read means `OFF`, logged at WARN, and never falls back to the system's.
+
+**Baseline.** The latest confirmed, non-quarantined, non-zero reading on the same scheme, channel and
+register, strictly before the reading's day. An equal reading always passes. A correction is never
+judged against the row it replaces, and the register is the one the value will be stored on.
+
+**Paths checked** (the metric's `path` tag):
+
+| `path` | Entry point | Reply under `ENFORCE` |
+| --- | --- | --- |
+| `whatsapp_photo` | WhatsApp meter photo, after rollover resolution | Both values, in the operator's language where translated |
+| `whatsapp_typed` | WhatsApp typed reading (`/manual-reading`) | Both values, in the operator's language where translated |
+| `whatsapp_update_previous` | Operator's correction of their own earlier reading (`/update-previous-reading`) | Both values, in the operator's language where translated |
+| `api_submission` | Partner API `POST /api/v1/telemetry/readings` | HTTP 400, `error_code` `READING_BELOW_PREVIOUS` |
+| `api_correction` | Partner API `PUT /api/v1/telemetry/readings`, after the unit checks | HTTP 400, `error_code` `READING_BELOW_PREVIOUS` |
+
+Only a WhatsApp operator is told the submitted and previous values (in `message` and
+`lastConfirmedReading`). A partner API response carries neither; otherwise an API key could read any
+scheme's last reading by submitting a tiny number. The WhatsApp reply has English, Hindi and Punjabi
+text; Assamese falls back to English.
+
+**Not checked:**
+
+- PDU, IOT and MAN readings, which are not running totals
+- a meter-replacement reading, or a reading whose baseline predates a meter replacement recorded by the
+  end of its day, since that baseline is the old meter's
+- lenient-ingestion readings (`ingestion_source` other than NORMAL; see
+  [lenient-ingestion-missing-scheme-operator.md](lenient-ingestion-missing-scheme-operator.md)), on PUT
+  as on POST, so a row accepted on POST can still be corrected
+- officer corrections (`/staff`), quarantine release, backfill and reset: these are how a bad baseline
+  gets fixed
+
+Known gap: a meter change the operator reported but never sent a reading for stores their localized
+reason, not `METER_REPLACED`, so it isn't detected and the old meter stays the baseline.
+
+**Metric.** Counter `reading_below_previous` (`reading_below_previous_total` on `/actuator/prometheus`),
+tagged `mode`, `channel`, `path` and `outcome`: `accepted`, `no_baseline`, `skipped`, `would_reject`
+(AUDIT) or `rejected` (ENFORCE). Nothing is counted under `OFF` or on a channel that isn't checked.
+
+**Rollout.** Deploy tenant-service, then telemetry-service; with neither key set, nothing changes. Run a
+tenant on `AUDIT` for about a week and review its `would_reject` lines, which name the scheme, operator
+and both values. Correct each too-high earlier reading, then switch to `ENFORCE`. Roll back by writing
+`OFF`.
 
 #### Duplicate image submission
 
