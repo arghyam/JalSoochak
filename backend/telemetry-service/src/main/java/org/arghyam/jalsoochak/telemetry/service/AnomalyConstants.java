@@ -99,6 +99,13 @@ public final class AnomalyConstants {
     public static final String REASON_LOCATION_MISMATCH =
             "Reading submitted outside the scheme boundary.";
 
+    /**
+     * READING-BELOW-PREVIOUS. Fixed text so {@code anomaly_table.reason} stays groupable: the submitted
+     * value and its baseline are in {@code overridden_reading} and {@code previous_reading}.
+     */
+    public static final String REASON_READING_LESS_THAN_PREVIOUS =
+            "Submitted reading is less than previous confirmed reading.";
+
     /** NO-METER. Fixed text so {@code anomaly_table.reason} stays groupable. */
     public static final String REASON_NO_METER_DETECTED =
             "No meter detected in the submitted photo.";
