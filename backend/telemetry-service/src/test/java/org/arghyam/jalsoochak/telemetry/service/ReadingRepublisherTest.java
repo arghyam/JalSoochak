@@ -77,7 +77,7 @@ class ReadingRepublisherTest {
                 READING_ID, 10L, 1L, "corr-1",
                 extracted, new BigDecimal("123"), "http://example.com/img.jpg",
                 readingDate, READING_AT, channel == null ? null : channel.getCode(), submittedUnit, quarantineReason,
-                UPDATED_AT);
+                0, UPDATED_AT);
     }
 
     /** The event handed to the executor-backed publisher. */

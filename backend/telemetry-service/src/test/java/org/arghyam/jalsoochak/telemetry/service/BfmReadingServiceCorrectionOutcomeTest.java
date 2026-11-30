@@ -140,7 +140,7 @@ class BfmReadingServiceCorrectionOutcomeTest {
         return new TelemetryLatestFlowReadingRecord(
                 READING_ID, SCHEME_ID, OPERATOR_ID, CORRELATION_ID,
                 new BigDecimal("948"), STANDING, "https://img/1.jpg",
-                READING_DATE, READING_AT, ReadingChannel.BFM.getCode(), null, quarantineReason, null);
+                READING_DATE, READING_AT, ReadingChannel.BFM.getCode(), null, quarantineReason, 0, null);
     }
 
     /** The scheme is migrated, has 100 connections, and has a reading from the day before to measure against. */
@@ -490,7 +490,7 @@ class BfmReadingServiceCorrectionOutcomeTest {
                             READING_ID, SCHEME_ID, OPERATOR_ID, CORRELATION_ID,
                             new BigDecimal("948"), STANDING, "https://img/1.jpg",
                             READING_DATE, READING_AT, ReadingChannel.ELM.getCode(), null, QuarantineReason.NONE,
-                            null)));
+                            0, null)));
             when(operatorContextService.resolveOperatorWithSchema(CONTACT, TENANT_ID))
                     .thenReturn(new TelemetryOperatorWithSchema(SCHEMA, operator));
 

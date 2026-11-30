@@ -105,6 +105,8 @@ CREATE TABLE tenant_as.flow_reading_table (
     submitted_unit    VARCHAR(16),
     -- V61. Absent on tenant_zz, as submitted_unit is.
     reported_via_id   INTEGER,
+    -- V31. Absent on tenant_zz, as submitted_unit is.
+    ingestion_source  SMALLINT     NOT NULL DEFAULT 0,
     deleted_at        TIMESTAMP
 );
 

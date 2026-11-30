@@ -926,8 +926,8 @@ public class BfmReadingService {
 
     /**
      * The body both correction routes share once they have resolved the row to correct: apply the
-     * submission rules of the row's channel (unit, PDU limits) and the supply-plausibility rule, then
-     * either write the value or refuse it.
+     * submission rules of the row's channel (unit, PDU limits), the reading-below-previous rule and the
+     * supply-plausibility rule, then either write the value or refuse it.
      *
      * <p>SUPPLY-PLAUSIBILITY, §6.3. <strong>A failing correction never writes
      * {@code confirmed_reading}</strong>; a passing one writes it and clears the quarantine flag.
@@ -992,6 +992,27 @@ public class BfmReadingService {
         }
         // In the unit it is stored in, so the checks below and the stored value agree.
         BigDecimal confirmedReading = captured.value();
+
+        // READING-BELOW-PREVIOUS: judged on the corrected row's own day, as the value it replaces was, and
+        // never against that row. A replacement meter needs no flag: the guard finds the replacement row,
+        // this one included. Under ENFORCE the guard has recorded the anomaly; nothing is written.
+        Optional<ReadingBelowPreviousGuard.Rejection> belowPrevious = readingBelowPreviousGuard.check(
+                ReadingBelowPreviousGuard.ProposedReading.builder()
+                        .schemaName(schemaName)
+                        .tenantId(eventTenantId)
+                        .operatorId(updatedBy)
+                        .schemeId(reading.schemeId())
+                        .channel(channel)
+                        .register(captured.register())
+                        .readingDate(readingDate)
+                        .value(confirmedReading)
+                        .ingestionSource(reading.ingestionSource())
+                        .excludeReadingId(reading.id())
+                        .path(ReadingBelowPreviousGuard.Path.API_CORRECTION)
+                        .build());
+        if (belowPrevious.isPresent()) {
+            return readingBelowPrevious(belowPrevious.get(), false, reading.correlationId(), null);
+        }
 
         // A pre-V40 tenant is skipped rather than checked, as on the submission path: refusing a
         // correction on a schema that cannot record a quarantine leaves the two stores' notion of

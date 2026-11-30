@@ -309,7 +309,7 @@ class MeterReadingConversationServiceUpdatePreviousReadingTest {
                 .thenReturn(Optional.of(new TelemetryLatestFlowReadingRecord(
                         22L, 10L, 1L, "corr-2", BigDecimal.ZERO, new BigDecimal(confirmedReading), "",
                         TARGET_DATE, TARGET_DATE.atTime(7, 0), channel == null ? null : channel.getCode(),
-                        submittedUnit, 0, TARGET_DATE.atTime(7, 0))));
+                        submittedUnit, 0, 0, TARGET_DATE.atTime(7, 0))));
     }
 
     private CreateReadingResponse update(String reading) {

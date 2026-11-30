@@ -8,6 +8,7 @@ import org.arghyam.jalsoochak.telemetry.config.TenantContext;
 import org.arghyam.jalsoochak.telemetry.dto.response.CreateReadingResponse;
 import org.arghyam.jalsoochak.telemetry.event.TelemetryEventPublisher;
 import org.arghyam.jalsoochak.telemetry.service.capture.ManualReadingMaxValues;
+import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuard;
 import org.arghyam.jalsoochak.telemetry.service.capture.SubmittedValueCapture;
 import org.arghyam.jalsoochak.telemetry.service.water.SupplyPlausibilityGuard;
 import org.arghyam.jalsoochak.telemetry.repository.TelemetryLatestFlowReadingRecord;
@@ -81,6 +82,11 @@ class BfmReadingServicePhoneOptionalUpdateTest {
     @Spy
     private SubmittedValueCapture submittedValueCapture = new SubmittedValueCapture(mock(ManualReadingMaxValues.class));
 
+    // Declared so @InjectMocks supplies it rather than leaving it null; unstubbed, it lets every
+    // correction through.
+    @Mock
+    private ReadingBelowPreviousGuard readingBelowPreviousGuard;
+
     @InjectMocks
     private BfmReadingService service;
 
@@ -102,6 +108,7 @@ class BfmReadingServicePhoneOptionalUpdateTest {
                 READING_AT,
                 ReadingChannel.BFM.getCode(),
                 null,
+                0,
                 0,
                 null
         );

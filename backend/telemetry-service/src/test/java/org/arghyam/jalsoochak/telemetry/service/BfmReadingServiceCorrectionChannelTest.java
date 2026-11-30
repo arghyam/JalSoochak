@@ -135,7 +135,7 @@ class BfmReadingServiceCorrectionChannelTest {
                                                         String extractedValue, String storedValue) {
         return new TelemetryLatestFlowReadingRecord(READING_ID, 10L, OPERATOR_ID, "corr-1",
                 new BigDecimal(extractedValue), new BigDecimal(storedValue), "", READING_DATE,
-                READING_DATE.atTime(9, 30), channel == null ? null : channel.getCode(), storedUnit, 0, null);
+                READING_DATE.atTime(9, 30), channel == null ? null : channel.getCode(), storedUnit, 0, 0, null);
     }
 
     private CreateReadingResponse correct(String value, String unit) {

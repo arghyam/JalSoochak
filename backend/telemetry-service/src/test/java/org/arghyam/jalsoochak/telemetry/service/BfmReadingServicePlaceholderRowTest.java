@@ -316,6 +316,7 @@ class BfmReadingServicePlaceholderRowTest {
                 ReadingChannel.BFM.getCode(),
                 null,
                 0,
+                0,
                 null
         );
 
@@ -354,6 +355,7 @@ class BfmReadingServicePlaceholderRowTest {
                 readingAt,
                 ReadingChannel.BFM.getCode(),
                 null,
+                0,
                 0,
                 null
         );

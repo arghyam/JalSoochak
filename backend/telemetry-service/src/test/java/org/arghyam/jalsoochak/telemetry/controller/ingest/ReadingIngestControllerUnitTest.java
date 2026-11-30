@@ -1090,6 +1090,50 @@ class ReadingIngestControllerUnitTest {
         assertFalse(message.contains("150"));
     }
 
+    /** READING-BELOW-PREVIOUS: a 400 that names neither value, on the wire as in the service. */
+    @Test
+    void updateReadingReturnsBadRequestWhenCorrectionIsBelowThePreviousReading() {
+        BfmReadingService rejecting = new BfmReadingService(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null) {
+            @Override
+            public CreateReadingResponse updateConfirmedReading(String correlationId,
+                                                                String phoneNumber,
+                                                                BigDecimal confirmedReading,
+                                                                String readingUnit,
+                                                                Integer tenantId) {
+                return CreateReadingResponse.builder()
+                        .success(false)
+                        .message("Reading cannot be less than previous confirmed reading.")
+                        .correlationId(correlationId)
+                        .meterReading(confirmedReading)
+                        .qualityStatus("REJECTED")
+                        .errorCode(TelemetryErrorCode.READING_BELOW_PREVIOUS)
+                        .build();
+            }
+        };
+        ReadingIngestController controller = new ReadingIngestController(
+                new StubImageWorkflowService(),
+                new StubTelemetryApiKeyService(Optional.of(22)),
+                rejecting
+        );
+
+        ResponseEntity<ReadingsApiResponse> response = controller.updateReading(
+                "js_valid_key",
+                null,
+                UpdateReadingRequest.builder()
+                        .correlationId("corr-123")
+                        .confirmedReading(new BigDecimal("950.5"))
+                        .build()
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertFalse(response.getBody().isSuccess());
+        assertEquals(TelemetryErrorCode.READING_BELOW_PREVIOUS, response.getBody().getData().getErrorCode());
+        assertEquals("REJECTED", response.getBody().getData().getQualityStatus());
+        assertEquals("Reading cannot be less than previous confirmed reading.",
+                response.getBody().getData().getMessage());
+        assertNull(response.getBody().getData().getLastConfirmedReading());
+    }
+
     @Test
     void resetLatestReadingSetsBadRequestErrorCodeWhenContactIdMissing() {
         ReadingIngestController controller = new ReadingIngestController(
