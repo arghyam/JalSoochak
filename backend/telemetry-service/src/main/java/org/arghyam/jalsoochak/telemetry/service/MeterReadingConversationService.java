@@ -15,6 +15,7 @@ import org.arghyam.jalsoochak.telemetry.dto.requests.MeterChangeRequest;
 import org.arghyam.jalsoochak.telemetry.dto.requests.UpdatedPreviousReadingRequest;
 import org.arghyam.jalsoochak.telemetry.dto.response.CreateReadingResponse;
 import org.arghyam.jalsoochak.telemetry.dto.response.IntroResponse;
+import org.arghyam.jalsoochak.telemetry.dto.response.TelemetryErrorCode;
 import org.arghyam.jalsoochak.telemetry.event.TelemetryEventPublisher;
 import org.arghyam.jalsoochak.telemetry.repository.TenantAnomalyRecord;
 import org.arghyam.jalsoochak.telemetry.repository.TenantConfigRepository;
@@ -29,6 +30,7 @@ import org.arghyam.jalsoochak.telemetry.service.capture.CaptureInput;
 import org.arghyam.jalsoochak.telemetry.service.capture.CaptureOutcome;
 import org.arghyam.jalsoochak.telemetry.service.capture.CapturedReading;
 import org.arghyam.jalsoochak.telemetry.service.capture.PduDayLimit;
+import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuard;
 import org.arghyam.jalsoochak.telemetry.service.capture.SubmittedValueCapture;
 import org.arghyam.jalsoochak.telemetry.service.location.LocationAffinityService;
 import org.arghyam.jalsoochak.telemetry.service.location.LocationVerdict;
@@ -169,6 +171,7 @@ public class MeterReadingConversationService {
     private final PduDayLimit pduDayLimit;
     private final ConversationSchemeResolver conversationSchemeResolver;
     private final ConversationMessageResolver messageResolver;
+    private final ReadingBelowPreviousGuard readingBelowPreviousGuard;
 
     public MeterReadingConversationService(OperatorContextService operatorContextService,
                                            ConversationLocalizationService localizationService,
@@ -183,7 +186,8 @@ public class MeterReadingConversationService {
                                            SubmittedValueCapture submittedValueCapture,
                                            PduDayLimit pduDayLimit,
                                            ConversationSchemeResolver conversationSchemeResolver,
-                                           ConversationMessageResolver messageResolver) {
+                                           ConversationMessageResolver messageResolver,
+                                           ReadingBelowPreviousGuard readingBelowPreviousGuard) {
         this.operatorContextService = operatorContextService;
         this.localizationService = localizationService;
         this.tenantConfigRepository = tenantConfigRepository;
@@ -198,6 +202,7 @@ public class MeterReadingConversationService {
         this.pduDayLimit = pduDayLimit;
         this.conversationSchemeResolver = conversationSchemeResolver;
         this.messageResolver = messageResolver;
+        this.readingBelowPreviousGuard = readingBelowPreviousGuard;
     }
 
     public IntroResponse meterChangeMessage(IntroRequest request) {
@@ -1265,6 +1270,25 @@ public class MeterReadingConversationService {
     }
 
     /**
+     * READING-BELOW-PREVIOUS: the operator's own submitted value and their scheme's previous reading,
+     * in their language. The guard has already recorded the anomaly.
+     */
+    private CreateReadingResponse readingBelowPrevious(ReadingBelowPreviousGuard.Rejection rejection,
+                                                       String languageKey,
+                                                       String correlationId) {
+        return CreateReadingResponse.builder()
+                .success(false)
+                .message(messageResolver.get(ConversationMessageCode.READING_BELOW_PREVIOUS_WITH_VALUES, languageKey,
+                        toPlain(rejection.submitted()), toPlain(rejection.previous())))
+                .qualityStatus("REJECTED")
+                .errorCode(TelemetryErrorCode.READING_BELOW_PREVIOUS)
+                .correlationId(correlationId)
+                .meterReading(rejection.submitted())
+                .lastConfirmedReading(rejection.previous())
+                .build();
+    }
+
+    /**
      * The row {@link #writeManualReading} writes the value over, picked as it picks it: the pending
      * meter-change row, else the operator's latest row today. Null when the value adds a row.
      */
@@ -1400,48 +1424,26 @@ public class MeterReadingConversationService {
             }
 
             BigDecimal effectiveConfirmedReading = captured.value();
-//            if (!isMeterReplaced
-//                    && previousSnapshotOpt.isPresent()
-//                    && manualReadingValue.compareTo(previousSnapshotOpt.get().confirmedReading()) < 0) {
-//                TelemetryConfirmedReadingSnapshot previousSnapshot = previousSnapshotOpt.get();
-//                String reason = "Submitted reading is less than previous confirmed reading.";
-//                telemetryTenantRepository.createTenantAnomalyRecord(
-//                        operatorWithSchema.schemaName(),
-//                        operatorWithSchema.operator().id(),
-//                        schemeId,
-//                        AnomalyConstants.TYPE_READING_LESS_THAN_PREVIOUS,
-//                        reason,
-//                        AnomalyConstants.STATUS_OPEN
-//                );
-//                telemetryEventPublisher.publishAnomalyRecorded(
-//                        tenantId,
-//                        AnomalyConstants.TYPE_READING_LESS_THAN_PREVIOUS,
-//                        operatorWithSchema.operator().id(),
-//                        schemeId,
-//                        pendingOpt.map(TelemetryPendingMeterChangeRecord::extractedReading).orElse(null),
-//                        null,
-//                        manualReadingValue,
-//                        0,
-//                        previousSnapshot.confirmedReading(),
-//                        previousSnapshot.createdAt(),
-//                        0,
-//                        reason,
-//                        AnomalyConstants.STATUS_OPEN,
-//                        correlationId
-//                );
-//                return CreateReadingResponse.builder()
-//                        .success(false)
-//                        .message(localizationService.localizeMessage(
-//                                "Reading rejected because it is below the last confirmed reading. Submitted: " + toPlain(manualReadingValue)
-//                                        + ". Last confirmed: " + toPlain(previousSnapshot.confirmedReading()) + ".",
-//                                languageKey
-//                        ))
-//                        .qualityStatus("REJECTED")
-//                        .correlationId(correlationId)
-//                        .meterReading(manualReadingValue)
-//                        .lastConfirmedReading(previousSnapshot.confirmedReading())
-//                        .build();
-//            }
+            // READING-BELOW-PREVIOUS: the guard reads its own baseline, the last reading before today,
+            // whichever one isManualReading picked above.
+            Optional<ReadingBelowPreviousGuard.Rejection> belowPrevious = readingBelowPreviousGuard.check(
+                    ReadingBelowPreviousGuard.ProposedReading.builder()
+                            .schemaName(operatorWithSchema.schemaName())
+                            .tenantId(tenantId)
+                            .operatorId(operatorWithSchema.operator().id())
+                            .schemeId(schemeId)
+                            .channel(resolvedChannel)
+                            .register(captured.register())
+                            .readingDate(today)
+                            .value(effectiveConfirmedReading)
+                            .meterReplaced(isMeterReplaced)
+                            .path(ReadingBelowPreviousGuard.Path.WHATSAPP_TYPED)
+                            .aiReading(pendingOpt.map(TelemetryPendingMeterChangeRecord::extractedReading)
+                                    .orElse(null))
+                            .build());
+            if (belowPrevious.isPresent()) {
+                return readingBelowPrevious(belowPrevious.get(), languageKey, correlationId);
+            }
 
             // Tenant-configured water supply threshold validation (relative to WATER_NORM).
             // Validate against the effective confirmed value after baseline clamping. The maximum
@@ -1946,6 +1948,25 @@ public class MeterReadingConversationService {
                         throw new IllegalStateException("A submitted value is never retried");
             }
             BigDecimal correctedReading = captured.value();
+
+            // READING-BELOW-PREVIOUS: the corrected row is never its own baseline; it holds the value
+            // being replaced.
+            Optional<ReadingBelowPreviousGuard.Rejection> belowPrevious = readingBelowPreviousGuard.check(
+                    ReadingBelowPreviousGuard.ProposedReading.builder()
+                            .schemaName(operatorWithSchema.schemaName())
+                            .tenantId(tenantId)
+                            .operatorId(operatorId)
+                            .schemeId(schemeId)
+                            .channel(channel)
+                            .register(captured.register())
+                            .readingDate(targetDayRecord.readingDate())
+                            .value(correctedReading)
+                            .excludeReadingId(targetDayRecord.id())
+                            .path(ReadingBelowPreviousGuard.Path.WHATSAPP_UPDATE_PREVIOUS)
+                            .build());
+            if (belowPrevious.isPresent()) {
+                return readingBelowPrevious(belowPrevious.get(), languageKey, request.getContactId());
+            }
 
             // A hand-typed correction moves confirmed_reading only. This used to call
             // updateReadingValues, which also overwrote extracted_reading and so destroyed the only

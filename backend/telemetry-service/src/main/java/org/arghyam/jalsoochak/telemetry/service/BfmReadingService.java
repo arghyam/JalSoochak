@@ -29,6 +29,7 @@ import org.arghyam.jalsoochak.telemetry.service.capture.CaptureOutcome;
 import org.arghyam.jalsoochak.telemetry.service.capture.CapturedReading;
 import org.arghyam.jalsoochak.telemetry.service.capture.ImageReadingCapture;
 import org.arghyam.jalsoochak.telemetry.service.capture.PduDayLimit;
+import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuard;
 import org.arghyam.jalsoochak.telemetry.service.capture.ReadingCapture;
 import org.arghyam.jalsoochak.telemetry.service.capture.SubmittedValueCapture;
 import org.arghyam.jalsoochak.telemetry.service.location.LocationAffinityService;
@@ -71,6 +72,7 @@ public class BfmReadingService {
     private final SubmittedValueCapture submittedValueCapture;
     private final PduDayLimit pduDayLimit;
     private final CalculationParametersSnapshotter calculationParametersSnapshotter;
+    private final ReadingBelowPreviousGuard readingBelowPreviousGuard;
     // LOCATION-AFFINITY: the scheme-boundary check. Nullable so a unit test that does not exercise it
     // may pass null, and the check is then simply not run rather than costing the reading.
     private final LocationAffinityService locationAffinityService;
@@ -86,6 +88,13 @@ public class BfmReadingService {
      * to another tenant, so the two cases stay indistinguishable to a caller probing phone numbers.
      */
     private static final String OPERATOR_LOOKUP_MISS = "No reading found for operator";
+
+    /**
+     * READING-BELOW-PREVIOUS: the start of the WhatsApp reply, and the whole of any other caller's.
+     * {@code ConversationLocalizationService} recognises this wording, and no other, to translate it.
+     */
+    private static final String READING_BELOW_PREVIOUS_MESSAGE =
+            "Reading cannot be less than previous confirmed reading.";
 
     public CreateReadingResponse createReading(CreateReadingRequest request,
                                                String schemaName,
@@ -216,47 +225,6 @@ public class BfmReadingService {
                 ? latestSnapshotOpt
                 : latestSnapshotOpt;
 
-//        if (!isMeterReplaced
-//                && validationBaselineOpt.isPresent()
-//                && confirmedReading != null
-//                && confirmedReading.compareTo(validationBaselineOpt.get().confirmedReading()) < 0) {
-//            TelemetryConfirmedReadingSnapshot previousSnapshot = validationBaselineOpt.get();
-//            String reason = "Submitted reading is less than previous confirmed reading.";
-//            telemetryTenantRepository.createTenantAnomalyRecord(
-//                    schemaName,
-//                    operatorInRequest.id(),
-//                    request.getSchemeId(),
-//                    AnomalyConstants.TYPE_READING_LESS_THAN_PREVIOUS,
-//                    reason,
-//                    AnomalyConstants.STATUS_OPEN
-//            );
-//            telemetryEventPublisher.publishAnomalyRecorded(
-//                    tenantId,
-//                    AnomalyConstants.TYPE_READING_LESS_THAN_PREVIOUS,
-//                    operatorInRequest.id(),
-//                    request.getSchemeId(),
-//                    extractedReading,
-//                    confidenceLevel,
-//                    confirmedReading,
-//                    0,
-//                    previousSnapshot.confirmedReading(),
-//                    previousSnapshot.createdAt(),
-//                    0,
-//                    reason,
-//                    AnomalyConstants.STATUS_OPEN,
-//                    correlationId
-//            );
-//            return CreateReadingResponse.builder()
-//                    .success(false)
-//                    .message("Reading rejected because it is below the last confirmed reading. Submitted: "
-//                            + toPlain(confirmedReading) + ". Last confirmed: " + toPlain(previousSnapshot.confirmedReading()) + ".")
-//                    .correlationId(correlationId)
-//                    .meterReading(confirmedReading)
-//                    .qualityStatus("REJECTED")
-//                    .lastConfirmedReading(previousSnapshot.confirmedReading())
-//                    .build();
-//        }
-
         Optional<WaterSupplyThreshold> thresholdOpt = !isMeterReplaced ? loadWaterSupplyThreshold(tenantId) : Optional.empty();
         Optional<BigDecimal> waterNormOpt = !isMeterReplaced ? loadWaterNorm(tenantId) : Optional.empty();
         BigDecimal minAllowed = null;
@@ -367,6 +335,33 @@ public class BfmReadingService {
             effectiveConfirmedReading = rollover.get().confirmedReading();
             confirmedReadingSource = rollover.get().source();
             rolloverAuditJson = rollover.get().auditJson();
+        }
+
+        // READING-BELOW-PREVIOUS: after rollover resolution, so the value judged is the one that would be
+        // stored, not the raw OCR pick. Under ENFORCE the guard has recorded the anomaly; nothing is stored.
+        Optional<ReadingBelowPreviousGuard.Rejection> belowPrevious = readingBelowPreviousGuard.check(
+                ReadingBelowPreviousGuard.ProposedReading.builder()
+                        .schemaName(schemaName)
+                        .tenantId(tenantId)
+                        .operatorId(operatorInRequest.id())
+                        .schemeId(request.getSchemeId())
+                        .channel(resolvedChannel)
+                        .register(register)
+                        .readingDate(LocalDate.from(readingAt))
+                        .value(effectiveConfirmedReading)
+                        .meterReplaced(isMeterReplaced)
+                        .ingestionSource(request.getIngestionSource())
+                        .path(request.getReportedVia() == ReportingChannel.API
+                                ? ReadingBelowPreviousGuard.Path.API_SUBMISSION
+                                : ReadingBelowPreviousGuard.Path.WHATSAPP_PHOTO)
+                        .aiReading(ocrExtractedReading)
+                        .aiConfidencePercentage(confidenceLevel)
+                        .build());
+        if (belowPrevious.isPresent()) {
+            return readingBelowPrevious(belowPrevious.get(),
+                    request.getReportedVia() == ReportingChannel.WHATSAPP,
+                    responseCorrelationId,
+                    confidenceLevel);
         }
 
         // ── SUPPLY-PLAUSIBILITY: decide before the row is written, not after.
@@ -741,6 +736,31 @@ public class BfmReadingService {
                 dailyHistory,
                 latestSnapshotOpt.get().confirmedReading(),
                 isMeterReplaced));
+    }
+
+    /**
+     * READING-BELOW-PREVIOUS: an operator on WhatsApp is told both values. Any other caller gets
+     * neither, in the message or in {@code lastConfirmedReading}: an API key could otherwise read any
+     * scheme's last reading by submitting a tiny number.
+     */
+    private static CreateReadingResponse readingBelowPrevious(ReadingBelowPreviousGuard.Rejection rejection,
+                                                              boolean toOperator,
+                                                              String correlationId,
+                                                              BigDecimal confidence) {
+        String message = toOperator
+                ? READING_BELOW_PREVIOUS_MESSAGE + " Submitted reading: " + toPlain(rejection.submitted())
+                        + ". Previous reading: " + toPlain(rejection.previous()) + "."
+                : READING_BELOW_PREVIOUS_MESSAGE;
+        return CreateReadingResponse.builder()
+                .success(false)
+                .message(message)
+                .correlationId(correlationId)
+                .meterReading(rejection.submitted())
+                .qualityConfidence(confidence)
+                .qualityStatus("REJECTED")
+                .errorCode(TelemetryErrorCode.READING_BELOW_PREVIOUS)
+                .lastConfirmedReading(toOperator ? rejection.previous() : null)
+                .build();
     }
 
     /** A submission refused before anything is stored, so it has no correlation id of its own yet. */

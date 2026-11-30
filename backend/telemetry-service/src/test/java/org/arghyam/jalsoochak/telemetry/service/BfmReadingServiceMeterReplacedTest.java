@@ -15,6 +15,7 @@ import org.arghyam.jalsoochak.telemetry.repository.TelemetryTenantRepository;
 import org.arghyam.jalsoochak.telemetry.repository.TenantConfigRepository;
 import org.arghyam.jalsoochak.telemetry.util.ReadingTime;
 import org.arghyam.jalsoochak.telemetry.service.capture.ManualReadingMaxValues;
+import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuard;
 import org.arghyam.jalsoochak.telemetry.service.capture.SubmittedValueCapture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -77,6 +78,9 @@ class BfmReadingServiceMeterReplacedTest {
 
     @Mock
     private CalculationParametersSnapshotter calculationParametersSnapshotter;
+
+    @Mock
+    private ReadingBelowPreviousGuard readingBelowPreviousGuard;
 
     @InjectMocks
     private BfmReadingService service;

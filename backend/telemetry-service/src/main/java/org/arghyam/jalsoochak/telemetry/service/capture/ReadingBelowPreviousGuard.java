@@ -40,8 +40,9 @@ import java.util.UUID;
  * </ul>
  *
  * <p>Not checked: a channel that isn't a running total; a meter-replacement reading, which starts a new
- * baseline; and a lenient-ingestion submission, whose placeholder scheme mixes readings of unrelated
- * schemes. Callers apply it to operator submissions and the partner API only. Officer corrections,
+ * baseline; a reading whose baseline is older than a meter replacement recorded by the end of its day,
+ * since that baseline is the old meter's; and a lenient-ingestion submission, whose placeholder scheme
+ * mixes readings of unrelated schemes. Callers apply it to operator submissions and the partner API only. Officer corrections,
  * quarantine release, backfill and reset are how a bad earlier reading gets fixed, so they must stay open.
  *
  * <p>The baseline is the latest confirmed, non-quarantined, non-zero reading on the same channel and
@@ -164,6 +165,18 @@ public class ReadingBelowPreviousGuard {
         TelemetryConfirmedReadingSnapshot baseline = baselineOpt.get();
         if (reading.value().compareTo(baseline.confirmedReading()) >= 0) {
             count(mode, reading, "accepted");
+            return Optional.empty();
+        }
+        // Looked up only for a lower reading, which is rare. This catches a second reading on the day a
+        // meter is replaced, and a correction of the replacement reading itself, whose baseline is the
+        // old meter's total.
+        if (telemetryTenantRepository.existsMeterReplacementAfter(
+                reading.schemaName(),
+                reading.schemeId(),
+                reading.channel(),
+                baseline.readingAt(),
+                reading.readingDate())) {
+            count(mode, reading, "skipped");
             return Optional.empty();
         }
 

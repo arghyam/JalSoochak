@@ -38,6 +38,8 @@ public class TelemetryTenantRepository {
     private static final String OCR_CORRELATION_COLUMN = "ocr_correlation_id";
     private static final String SUBMITTED_UNIT_COLUMN = "submitted_unit";
     private static final String REPORTED_VIA_COLUMN = "reported_via_id";
+    /** The {@code meter_change_reason} the chatbot writes on the first reading of a new meter. */
+    private static final String METER_REPLACED_REASON = "METER_REPLACED";
     private static final int OPERATOR_LOOKUP_CACHE_SIZE = 10_000;
     /** Mirrors {@code IngestionSource.NORMAL} — the column default, so it needs no tracking UPDATE. */
     private static final int NORMAL_INGESTION_SOURCE = 0;
@@ -1826,6 +1828,46 @@ public class TelemetryTenantRepository {
                 params.toArray()
         );
         return rows.stream().findFirst();
+    }
+
+    /**
+     * Whether the scheme's meter on {@code channel} was replaced after {@code afterExclusive}, up to the
+     * end of {@code throughDate}: a reading taken before then is the old meter's total. Any register
+     * counts, since a new meter starts every register again. A NULL channel is a legacy BFM row.
+     *
+     * @param afterExclusive on the tenant's flow-reading time column; null sets no lower bound
+     */
+    public boolean existsMeterReplacementAfter(String schemaName,
+                                               Long schemeId,
+                                               ReadingChannel channel,
+                                               LocalDateTime afterExclusive,
+                                               LocalDate throughDate) {
+        validateSchemaName(schemaName);
+        if (throughDate == null) {
+            throw new IllegalArgumentException("throughDate is required");
+        }
+        String timeColumn = resolveFlowReadingTimeColumn(schemaName);
+        StringBuilder sql = new StringBuilder(String.format("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM %s.flow_reading_table
+                    WHERE scheme_id = ?
+                      AND COALESCE(channel_id, 1) = ?
+                      AND meter_change_reason = ?
+                      AND %s < ?
+                      AND deleted_at IS NULL
+                """, schemaName, timeColumn));
+        List<Object> params = new ArrayList<>();
+        params.add(schemeId);
+        params.add(channel.getCode());
+        params.add(METER_REPLACED_REASON);
+        params.add(throughDate.plusDays(1).atStartOfDay());
+        if (afterExclusive != null) {
+            sql.append(" AND ").append(timeColumn).append(" > ?");
+            params.add(afterExclusive);
+        }
+        sql.append(')');
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(sql.toString(), Boolean.class, params.toArray()));
     }
 
     /**

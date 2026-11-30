@@ -51,6 +51,7 @@ class ReadingBelowPreviousGuardTest {
     private static final long SCHEME_ID = 22L;
     private static final LocalDate READING_DATE = LocalDate.of(2026, 11, 30);
     private static final LocalDateTime BASELINE_CREATED_AT = LocalDateTime.of(2026, 11, 29, 9, 0);
+    private static final LocalDateTime BASELINE_READING_AT = LocalDateTime.of(2026, 11, 29, 7, 30);
     private static final BigDecimal BASELINE = new BigDecimal("1000");
 
     @Mock
@@ -90,7 +91,7 @@ class ReadingBelowPreviousGuardTest {
         when(telemetryTenantRepository.findLatestConfirmedReadingSnapshotBeforeDate(
                 SCHEMA, SCHEME_ID, ReadingChannel.BFM, MeterRegister.STANDARD, READING_DATE, null))
                 .thenReturn(Optional.of(new TelemetryConfirmedReadingSnapshot(
-                        value, BASELINE_CREATED_AT, BASELINE_CREATED_AT)));
+                        value, BASELINE_CREATED_AT, BASELINE_READING_AT)));
     }
 
     private double count(String mode, String outcome) {
@@ -194,7 +195,26 @@ class ReadingBelowPreviousGuardTest {
             assertThat(guard.check(reading(value).build())).isEmpty();
 
             verifyNoAnomaly();
+            verify(telemetryTenantRepository, never()).existsMeterReplacementAfter(any(), any(), any(), any(), any());
             assertThat(count("ENFORCE", "accepted")).isEqualTo(1);
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = Mode.class, names = {"AUDIT", "ENFORCE"})
+        @DisplayName("a lower reading after a meter replacement is skipped: its baseline is the old meter's")
+        void lowerReadingAfterMeterReplacement_isSkipped(Mode mode) {
+            mode(mode);
+            baseline(BASELINE);
+            when(telemetryTenantRepository.existsMeterReplacementAfter(
+                    SCHEMA, SCHEME_ID, ReadingChannel.BFM, BASELINE_READING_AT, READING_DATE))
+                    .thenReturn(true);
+
+            assertThat(guard.check(reading("5").build())).isEmpty();
+
+            verifyNoAnomaly();
+            assertThat(count(mode.name(), "skipped")).isEqualTo(1);
+            assertThat(count(mode.name(), "would_reject")).isZero();
+            assertThat(count(mode.name(), "rejected")).isZero();
         }
 
         @Test
