@@ -121,7 +121,7 @@ it. Runbook: `docs/phased-rollout.md`.
 ### Service Communication
 
 - **Synchronous:** none between services — they share the database and Kafka. Eureka is optional: most services default `EUREKA_ENABLED` to `false` (anomaly and scheme have no switch), and the gateway routes to configured URIs, not through the registry
-- **Asynchronous:** Apache Kafka — each service produces to its own topic (`<service-name>-topic`) and consumes from `common-topic`
+- **Asynchronous:** Apache Kafka — each service produces to its own topic (`<service-name>-topic`); `common-topic` (notification events) is consumed by tenant, message and analytics
 
 ### Standard Package Layout (per service)
 

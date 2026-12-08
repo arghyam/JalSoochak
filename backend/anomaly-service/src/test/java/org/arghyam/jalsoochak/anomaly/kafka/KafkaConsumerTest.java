@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.arghyam.jalsoochak.anomaly.service.AnalyticsDimensionSyncService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.kafka.annotation.KafkaListener;
 
 import java.lang.reflect.Method;
@@ -50,5 +53,28 @@ class KafkaConsumerTest {
         assertThat(listensToSchemeTopic).isFalse();
         assertThat(Arrays.stream(AnalyticsDimensionSyncService.class.getDeclaredMethods()).map(Method::getName))
                 .doesNotContain("upsertScheme");
+    }
+
+    /**
+     * common-topic carries login OTPs and phone numbers, and anomaly-service handles none of its
+     * events. The listener that used to be here only logged each raw payload.
+     */
+    @Test
+    void doesNotListenToCommonTopic() {
+        boolean listensToCommonTopic = Arrays.stream(KafkaConsumer.class.getDeclaredMethods())
+                .map(m -> m.getAnnotation(KafkaListener.class))
+                .filter(a -> a != null)
+                .flatMap(a -> Arrays.stream(a.topics()))
+                .anyMatch("common-topic"::equals);
+
+        assertThat(listensToCommonTopic).isFalse();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void neverWritesATelemetryEventToTheConsole(CapturedOutput output) {
+        consumer.consumeTelemetryEvents("{\"eventType\":\"METER_READING_RECORDED\",\"marker\":\"payload-marker-7f3a\"}");
+
+        assertThat(output.getAll()).doesNotContain("payload-marker-7f3a");
     }
 }
