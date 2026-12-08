@@ -20,6 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.net.URI;
 
 import org.arghyam.jalsoochak.user.config.KeycloakProvider;
+import org.arghyam.jalsoochak.user.config.properties.OtpProperties;
 import org.arghyam.jalsoochak.user.event.UserNotificationEventPublisher;
 import org.arghyam.jalsoochak.user.service.PiiEncryptionService;
 import org.junit.jupiter.api.BeforeEach;
@@ -81,6 +82,7 @@ class StaffAuthControllerIntegrationTest {
     @Autowired MockMvc mockMvc;
     @Autowired JdbcTemplate jdbcTemplate;
     @Autowired PiiEncryptionService piiEncryptionService;
+    @Autowired OtpProperties otpProperties;
 
     private long staffUserId;
 
@@ -319,6 +321,41 @@ class StaffAuthControllerIntegrationTest {
                                     """))
                     .andExpect(status().isBadRequest());
 
+            verifyNoInteractions(keycloakProvider);
+        }
+
+        @Test
+        @DisplayName("persists failed attempts and rejects the correct OTP once max-attempts is reached")
+        void locksOtpAfterMaxFailedAttempts() throws Exception {
+            String otp = seedOtp("123456");
+            int maxAttempts = otpProperties.maxAttempts();
+
+            for (int i = 0; i < maxAttempts; i++) {
+                mockMvc.perform(post("/api/v1/auth/staff/otp/verify")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {"phoneNumber":"919876543210","tenantCode":"MP","otp":"999999"}
+                                        """))
+                        .andExpect(status().isBadRequest());
+            }
+
+            Integer attempts = jdbcTemplate.queryForObject(
+                    "SELECT attempt_count FROM common_schema.otp_table WHERE user_id = ?",
+                    Integer.class, staffUserId);
+            assertThat(attempts).isEqualTo(maxAttempts);
+
+            mockMvc.perform(post("/api/v1/auth/staff/otp/verify")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"phoneNumber":"919876543210","tenantCode":"MP","otp":"%s"}
+                                    """.formatted(otp)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message", containsString("Maximum OTP attempts exceeded")));
+
+            Integer unconsumed = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM common_schema.otp_table WHERE user_id = ? AND used_at IS NULL",
+                    Integer.class, staffUserId);
+            assertThat(unconsumed).isEqualTo(1);
             verifyNoInteractions(keycloakProvider);
         }
 
