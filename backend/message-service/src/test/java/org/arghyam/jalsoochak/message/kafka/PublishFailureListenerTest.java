@@ -43,10 +43,9 @@ class PublishFailureListenerTest {
 
         assertThat(appender.list).singleElement().satisfies(event -> {
             assertThat(event.getLevel()).isEqualTo(Level.ERROR);
-            assertThat(event.getFormattedMessage())
-                    .contains("welcome-message-dlt")
-                    .doesNotContain("919876543211")
-                    .doesNotContain("919876543210");
+            // Topic only: no key or payload, and no claim the event was lost, since a delivery timeout
+            // can expire after the broker wrote the record.
+            assertThat(event.getFormattedMessage()).isEqualTo("[Kafka] Publish to topic [welcome-message-dlt] failed");
             assertThat(event.getThrowableProxy()).isNotNull();
             assertThat(event.getThrowableProxy().getMessage()).isEqualTo(cause.getMessage());
         });

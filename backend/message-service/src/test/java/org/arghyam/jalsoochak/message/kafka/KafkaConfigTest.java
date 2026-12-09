@@ -7,6 +7,8 @@ import ch.qos.logback.core.read.ListAppender;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.prometheus.PrometheusConfig;
+import io.micrometer.prometheus.PrometheusMeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.MockProducer;
@@ -212,6 +214,21 @@ class KafkaConfigTest {
                 .timer();
         assertThat(failures).isNotNull();
         assertThat(failures.count()).isEqualTo(1);
+    }
+
+    /**
+     * Prometheus keeps one set of tag keys per meter name and drops a meter registered with another. The
+     * template registers its success timer before any record exists, so without a {@code topic} tag on
+     * that timer every per-topic timer, and with it the failure count, is missing from the scrape.
+     */
+    @Test
+    void kafkaTemplate_exportsAFailedPublishToPrometheusUnderItsTopic() {
+        PrometheusMeterRegistry prometheus = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+
+        failOneDeadLetterPublish(prometheus);
+
+        assertThat(prometheus.scrape()).containsPattern(
+                "spring_kafka_template_seconds_count\\{[^}]*result=\"failure\"[^}]*topic=\"common-topic\\.DLT\"[^}]*} 1\\.0");
     }
 
     /**

@@ -7,6 +7,8 @@ import ch.qos.logback.core.read.ListAppender;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.prometheus.PrometheusConfig;
+import io.micrometer.prometheus.PrometheusMeterRegistry;
 import org.apache.kafka.clients.producer.MockProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.errors.TimeoutException;
@@ -77,6 +79,21 @@ class KafkaConfigTest {
     }
 
     /**
+     * Prometheus keeps one set of tag keys per meter name and drops a meter registered with another. The
+     * template registers its success timer before any record exists, so without a {@code topic} tag on
+     * that timer every per-topic timer, and with it the failure count, is missing from the scrape.
+     */
+    @Test
+    void kafkaTemplate_exportsAFailedPublishToPrometheusUnderItsTopic() {
+        PrometheusMeterRegistry prometheus = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+
+        failOnePublish(prometheus);
+
+        assertThat(prometheus.scrape()).containsPattern(
+                "spring_kafka_template_seconds_count\\{[^}]*result=\"failure\"[^}]*topic=\"common-topic\"[^}]*} 1\\.0");
+    }
+
+    /**
      * Spring Kafka's default producer listener logs the start of the payload at ERROR, and a NUDGE
      * payload starts with the operator's phone number, which may be logged only at DEBUG.
      */
@@ -95,11 +112,15 @@ class KafkaConfigTest {
     }
 
     private void failOnePublish() {
+        failOnePublish(meterRegistry);
+    }
+
+    private void failOnePublish(MeterRegistry registry) {
         KafkaTemplate<String, String> template =
                 new KafkaConfig().kafkaTemplate(new MockProducerFactory<>(() -> producer));
         // The template builds its timer from the context's MeterRegistry once every singleton exists.
         GenericApplicationContext context = new GenericApplicationContext();
-        context.registerBean(MeterRegistry.class, () -> meterRegistry);
+        context.registerBean(MeterRegistry.class, () -> registry);
         context.refresh();
         template.setApplicationContext(context);
         template.afterSingletonsInstantiated();

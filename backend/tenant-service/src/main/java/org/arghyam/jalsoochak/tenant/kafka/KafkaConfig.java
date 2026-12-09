@@ -57,11 +57,16 @@ public class KafkaConfig {
     /**
      * A failed send is logged by {@link PublishFailureListener}, without the payload, and counted by the
      * template's {@code spring.kafka.template} timer ({@code result=failure}), tagged here with its topic.
+     *
+     * <p>The template registers its success timer before any record exists, so that timer takes its
+     * {@code topic} from the static tag, {@code none}. Prometheus drops a meter whose tag keys differ from
+     * the first one registered under its name, so without that tag no per-topic timer reaches the scrape.</p>
      */
     @Bean
     public KafkaTemplate<String, String> kafkaTemplate(ProducerFactory<String, String> producerFactory) {
         KafkaTemplate<String, String> template = new KafkaTemplate<>(producerFactory);
         template.setProducerListener(new PublishFailureListener());
+        template.setMicrometerTags(Map.of("topic", "none"));
         template.setMicrometerTagsProvider(producerRecord -> Map.of("topic", producerRecord.topic()));
         return template;
     }

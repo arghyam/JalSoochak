@@ -21,7 +21,7 @@ public class PublishFailureListener implements ProducerListener<String, String> 
     @Override
     public void onError(ProducerRecord<String, String> producerRecord, @Nullable RecordMetadata recordMetadata,
                         Exception exception) {
-        log.error("[Kafka] Publish to topic [{}] failed; the event was not delivered",
-                producerRecord.topic(), exception);
+        // No claim the event was lost: a delivery timeout can expire after the broker wrote the record.
+        log.error("[Kafka] Publish to topic [{}] failed", producerRecord.topic(), exception);
     }
 }
