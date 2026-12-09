@@ -301,7 +301,6 @@ they reject the value read from their photo.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/api/v1/anomalies` | List anomaly records |
-| POST | `/api/v1/publish` | Dispatch a Kafka event |
 
 ---
 
@@ -632,7 +631,7 @@ reported via `WEB` (`channel_master_table` id 10, V66).
 | Old | New |
 |-----|-----|
 | `GET /api/anomalies` | `GET /api/v1/anomalies` |
-| `POST /api/publish` | `POST /api/v1/publish` |
+| `POST /api/publish` | — (removed) |
 
 ---
 

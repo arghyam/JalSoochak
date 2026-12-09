@@ -389,7 +389,7 @@ GET http://localhost:<port>/actuator/health
 |----------------------------|--------------------------------------|------------------|
 | `tenant-service`           | `tenant-service-topic`, `common-topic` | `common-topic` |
 | `user-service`             | `user-service-topic`, `common-topic` | — |
-| `anomaly-service`          | `anomaly-service-topic`              | `common-topic`, `telemetry-service-topic`, `user-service-topic` |
+| `anomaly-service`          | —                                    | `common-topic`, `telemetry-service-topic`, `user-service-topic` |
 | `telemetry-service`        | `telemetry-service-topic`            | `common-topic`, `tenant-service-topic` |
 | `message-service`          | `message-service-topic`, `account-email-dlt` | `common-topic`, `tenant-service-topic` |
 | `scheme-service`           | `scheme-service-topic`               | `common-topic`   |
