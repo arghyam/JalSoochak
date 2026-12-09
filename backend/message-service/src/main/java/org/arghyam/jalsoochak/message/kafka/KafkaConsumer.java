@@ -15,7 +15,8 @@ public class KafkaConsumer {
 
     @KafkaListener(topics = "common-topic", groupId = "${spring.kafka.consumer.group-id}")
     public void consume(String message) {
-        log.debug("[message-service] Received message from common-topic: {}", message);
+        // Never the payload, at any level: SEND_LOGIN_OTP carries a plaintext OTP.
+        log.debug("[message-service] Received message from common-topic");
         notificationEventRouter.route(message);
     }
 }

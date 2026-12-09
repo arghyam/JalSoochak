@@ -22,8 +22,8 @@ import java.time.temporal.ChronoUnit;
  * <p>OTP values are stored AES-256-GCM encrypted (via {@link PiiEncryptionService}).
  * They are never persisted in plaintext.
  *
- * <p>Callers are responsible for wrapping these calls in a transaction so that
- * revoke + insert (or find + mark-used) are atomic.
+ * <p>Callers of {@link #requestOtp} are responsible for wrapping it in a transaction so that
+ * revoke + insert are atomic. {@link #verifyOtp} manages its own transaction.
  */
 @Slf4j
 @Service
@@ -79,11 +79,15 @@ public class OtpService {
      *
      * <p>On match: marks the OTP as used. It cannot be replayed.
      *
+     * <p>Owns its transaction, which commits on {@link BadRequestException} so that a mismatch's
+     * attempt_count increment persists. Callers must not wrap this call in an outer transaction
+     * that rolls back on that exception, or the attempt limit stops counting.
+     *
      * @return the ID of the consumed OTP row, which can be passed to
      *         {@link #revertOtpConsumption(Long)} if a downstream operation fails
      * @throws BadRequestException if there is no active OTP, max attempts exceeded, or mismatch
      */
-    @Transactional
+    @Transactional(noRollbackFor = BadRequestException.class)
     public Long verifyOtp(Long userId, Integer tenantId, OtpType otpType, String rawOtp) {
         OtpRow otpRow = otpRepository.findActiveOtpForUpdate(userId, tenantId, otpType)
                 .orElseThrow(() -> new BadRequestException("Invalid or expired OTP"));

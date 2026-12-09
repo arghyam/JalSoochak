@@ -9,8 +9,11 @@ import org.springframework.http.HttpMethod;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import java.net.URI;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.mockJwt;
 
 /**
  * The gateway's authorization rules must mirror each service's own SecurityConfig: a JWT gate here on
@@ -24,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 class SecurityConfigTest {
 
     private static final int UNAUTHORIZED = 401;
+    private static final int FORBIDDEN = 403;
 
     @Autowired
     private WebTestClient webTestClient;
@@ -155,6 +159,32 @@ class SecurityConfigTest {
     @Test
     void anomalyServicePublishesNoApiDocsSoTheGatewayAdvertisesNone() {
         assertRequiresJwt(HttpMethod.GET, "/anomaly/v3/api-docs");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "/user/actuator/env",
+            "/tenant/actuator/env",
+            "/anomaly/actuator/env",
+            "/telemetry/actuator/env",
+            "/message/actuator/heapdump",
+            "/scheme/actuator/env",
+            "/analytics/actuator/health",
+            // The routes' StripPrefix drops empty segments, so these reach /actuator/** upstream
+            "/user//actuator/health",
+            "/message//actuator/prometheus",
+            "/scheme///actuator/env"
+    })
+    void serviceActuatorsAreNotReachableThroughTheGatewayEvenWithAJwt(String path) {
+        // A java.net.URI keeps the repeated separators that uri(String) would collapse.
+        int status = webTestClient.mutateWith(mockJwt())
+                .get()
+                .uri(URI.create(path))
+                .exchange()
+                .returnResult(Void.class)
+                .getStatus()
+                .value();
+        assertEquals(FORBIDDEN, status, path + " must be denied at the gateway");
     }
 
     @ParameterizedTest

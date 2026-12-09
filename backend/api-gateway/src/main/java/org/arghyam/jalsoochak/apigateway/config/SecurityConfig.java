@@ -3,10 +3,17 @@ package org.arghyam.jalsoochak.apigateway.config;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.server.PathContainer;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher.MatchResult;
+import org.springframework.util.StringUtils;
+import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
+import reactor.core.publisher.Mono;
 
 import java.util.Arrays;
 import java.util.stream.Stream;
@@ -115,11 +122,30 @@ public class SecurityConfig {
             "/analytics/v3/api-docs/**"
     };
 
+    /**
+     * Each service's actuator, reached through its {@code /<service>} route alias. Denied to every
+     * caller, token or not: monitoring scrapes the services directly, and nothing outside the
+     * cluster needs a service's internals. The gateway's own {@code /actuator/**} is not matched.
+     */
+    private static final PathPattern SERVICE_ACTUATORS = PathPatternParser.defaultInstance.parse("/*/actuator/**");
+
+    /**
+     * Matches {@link #SERVICE_ACTUATORS} against the path as the routes' StripPrefix rebuilds it — the
+     * same tokenizing, which drops empty segments — so {@code /user//actuator/health}, which the plain
+     * pattern misses but StripPrefix forwards as {@code /actuator/health}, is denied too.
+     */
+    private static Mono<MatchResult> serviceActuator(ServerWebExchange exchange) {
+        String[] segments = StringUtils.tokenizeToStringArray(exchange.getRequest().getURI().getRawPath(), "/");
+        PathContainer path = PathContainer.parsePath("/" + String.join("/", segments));
+        return SERVICE_ACTUATORS.matches(path) ? MatchResult.match() : MatchResult.notMatch();
+    }
+
     @Bean
     public SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http) {
         http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .authorizeExchange(auth -> auth
+                        .matchers(SecurityConfig::serviceActuator).denyAll()
                         .pathMatchers(bothForms("/user", USER_SERVICE_PUBLIC)).permitAll()
                         .pathMatchers(HttpMethod.GET, bothForms("/user", USER_SERVICE_PUBLIC_READS)).permitAll()
                         .pathMatchers(bothForms("/telemetry", TELEMETRY_SERVICE_STAFF)).authenticated()

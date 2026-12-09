@@ -1,6 +1,7 @@
 package org.arghyam.jalsoochak.user.auth;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.arghyam.jalsoochak.user.repository.UserUploadRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -9,14 +10,18 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class UploadAuthService {
 
     private static final String REQUIRED_UPLOAD_ROLE = "STATE_ADMIN";
     private static final String REQUIRED_SUPER_UPLOAD_ROLE = "SUPER_STATE_ADMIN";
+    private static final String TENANT_CLAIM = "tenant_state_code";
+    private static final String SCHEMA_PREFIX = "tenant_";
 
     private final JwtTokenValidator jwtTokenValidator;
     private final UserUploadRepository userUploadRepository;
@@ -24,8 +29,26 @@ public class UploadAuthService {
     public int requireStateAdminUserId(String schemaName, String authorizationHeader) {
         Jwt jwt = requireJwt(authorizationHeader);
         requireStateAdminRole(jwt);
+        requireCallerTenant(schemaName, jwt);
         int userId = requireUserId(schemaName, jwt);
         return userId;
+    }
+
+    /**
+     * The schema comes from the caller-supplied X-Tenant-Code header, so it is only trusted once it
+     * matches the token's {@code tenant_state_code} claim. Both upload roles carry that claim.
+     */
+    private void requireCallerTenant(String schemaName, Jwt jwt) {
+        String callerTenantCode = jwt.getClaimAsString(TENANT_CLAIM);
+        if (callerTenantCode == null || callerTenantCode.isBlank()) {
+            log.warn("Upload to schema '{}' denied: {} claim absent from JWT", schemaName, TENANT_CLAIM);
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to upload for this tenant");
+        }
+        String callerSchema = SCHEMA_PREFIX + callerTenantCode.trim().toLowerCase(Locale.ROOT);
+        if (!callerSchema.equals(schemaName)) {
+            log.warn("Upload to schema '{}' denied: caller has {}='{}'", schemaName, TENANT_CLAIM, callerTenantCode);
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to upload for this tenant");
+        }
     }
 
     private void requireStateAdminRole(Jwt jwt) {

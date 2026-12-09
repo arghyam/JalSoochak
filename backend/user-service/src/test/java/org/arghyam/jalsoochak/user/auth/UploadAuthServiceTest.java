@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
@@ -128,6 +129,7 @@ class UploadAuthServiceTest {
         void roleInRealmAccess() {
             Jwt jwt = Jwt.withTokenValue("token")
                     .header("alg", "RS256")
+                    .claim("tenant_state_code", "MP")
                     .claim("email", "admin@mp.gov")
                     .claim("realm_access", Map.of("roles", List.of("STATE_ADMIN")))
                     .issuedAt(Instant.now())
@@ -147,6 +149,7 @@ class UploadAuthServiceTest {
         void roleInResourceAccess() {
             Jwt jwt = Jwt.withTokenValue("token2")
                     .header("alg", "RS256")
+                    .claim("tenant_state_code", "MP")
                     .claim("email", "cadmin@mp.gov")
                     .claim("resource_access", Map.of(
                             "my-client", Map.of("roles", List.of("STATE_ADMIN"))
@@ -181,6 +184,62 @@ class UploadAuthServiceTest {
         }
     }
 
+    // ── tenant scoping ────────────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("tenant scoping")
+    class TenantScoping {
+
+        private Jwt uploaderToken(String role, String tenantStateCode) {
+            Jwt.Builder builder = Jwt.withTokenValue("scoped-token")
+                    .header("alg", "RS256")
+                    .subject("kc-uuid-scoped")
+                    .claim("realm_access", Map.of("roles", List.of(role)))
+                    .issuedAt(Instant.now())
+                    .expiresAt(Instant.now().plusSeconds(300));
+            if (tenantStateCode != null) {
+                builder.claim("tenant_state_code", tenantStateCode);
+            }
+            return builder.build();
+        }
+
+        private void assertForbiddenWithoutLookup(Jwt jwt) {
+            when(jwtTokenValidator.decodeAndValidate("scoped-token")).thenReturn(jwt);
+
+            assertThatThrownBy(() -> service.requireStateAdminUserId("tenant_mp", "Bearer scoped-token"))
+                    .isInstanceOf(ResponseStatusException.class)
+                    .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(FORBIDDEN));
+            verifyNoInteractions(userUploadRepository);
+        }
+
+        @Test
+        @DisplayName("throws FORBIDDEN when the STATE_ADMIN token belongs to another tenant")
+        void otherTenantStateAdmin() {
+            assertForbiddenWithoutLookup(uploaderToken("STATE_ADMIN", "TR"));
+        }
+
+        @Test
+        @DisplayName("throws FORBIDDEN when the token has no tenant_state_code claim")
+        void missingTenantClaim() {
+            assertForbiddenWithoutLookup(uploaderToken("STATE_ADMIN", null));
+        }
+
+        @Test
+        @DisplayName("throws FORBIDDEN when the SUPER_STATE_ADMIN token belongs to another tenant")
+        void otherTenantSuperStateAdmin() {
+            assertForbiddenWithoutLookup(uploaderToken("SUPER_STATE_ADMIN", "TR"));
+        }
+
+        @Test
+        @DisplayName("matches the tenant_state_code claim case-insensitively")
+        void claimMatchedCaseInsensitively() {
+            when(jwtTokenValidator.decodeAndValidate("scoped-token")).thenReturn(uploaderToken("STATE_ADMIN", "mp"));
+            when(userUploadRepository.findUserIdByUuid("tenant_mp", "kc-uuid-scoped")).thenReturn(11);
+
+            assertThat(service.requireStateAdminUserId("tenant_mp", "Bearer scoped-token")).isEqualTo(11);
+        }
+    }
+
     // ── user identity extraction ──────────────────────────────────────────────
 
     @Nested
@@ -192,6 +251,7 @@ class UploadAuthServiceTest {
         void resolvesFromSubject() {
             Jwt jwt = Jwt.withTokenValue("token7")
                     .header("alg", "RS256")
+                    .claim("tenant_state_code", "MP")
                     .subject("kc-uuid-1")
                     .claim("realm_access", Map.of("roles", List.of("STATE_ADMIN")))
                     .issuedAt(Instant.now())
@@ -209,6 +269,7 @@ class UploadAuthServiceTest {
         void subjectWinsOverEmail() {
             Jwt jwt = Jwt.withTokenValue("token8")
                     .header("alg", "RS256")
+                    .claim("tenant_state_code", "MP")
                     .subject("kc-uuid-2")
                     .claim("email", "admin@mp.gov")
                     .claim("realm_access", Map.of("roles", List.of("STATE_ADMIN")))
@@ -227,6 +288,7 @@ class UploadAuthServiceTest {
         void fallsBackToEmailWhenSubjectUnresolved() {
             Jwt jwt = Jwt.withTokenValue("token9")
                     .header("alg", "RS256")
+                    .claim("tenant_state_code", "MP")
                     .subject("kc-uuid-unknown")
                     .claim("email", "legacy@mp.gov")
                     .claim("realm_access", Map.of("roles", List.of("STATE_ADMIN")))
@@ -245,6 +307,7 @@ class UploadAuthServiceTest {
         void noIdentityClaims() {
             Jwt jwt = Jwt.withTokenValue("token4")
                     .header("alg", "RS256")
+                    .claim("tenant_state_code", "MP")
                     .claim("realm_access", Map.of("roles", List.of("STATE_ADMIN")))
                     .issuedAt(Instant.now())
                     .expiresAt(Instant.now().plusSeconds(300))
@@ -263,6 +326,7 @@ class UploadAuthServiceTest {
         void userNotFound() {
             Jwt jwt = Jwt.withTokenValue("token5")
                     .header("alg", "RS256")
+                    .claim("tenant_state_code", "MP")
                     .claim("email", "ghost@mp.gov")
                     .claim("realm_access", Map.of("roles", List.of("STATE_ADMIN")))
                     .issuedAt(Instant.now())
@@ -283,6 +347,7 @@ class UploadAuthServiceTest {
         void usesPreferredUsername() {
             Jwt jwt = Jwt.withTokenValue("token6")
                     .header("alg", "RS256")
+                    .claim("tenant_state_code", "MP")
                     .claim("preferred_username", "adminuser")
                     .claim("realm_access", Map.of("roles", List.of("STATE_ADMIN")))
                     .issuedAt(Instant.now())

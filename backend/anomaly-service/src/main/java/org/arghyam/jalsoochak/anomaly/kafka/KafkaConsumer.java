@@ -16,11 +16,6 @@ public class KafkaConsumer {
     private final ObjectMapper objectMapper;
     private final AnalyticsDimensionSyncService analyticsDimensionSyncService;
 
-    @KafkaListener(topics = "common-topic", groupId = "${spring.kafka.consumer.group-id}")
-    public void consume(String message) {
-        log.info("[anomaly-service] Received message from common-topic: {}", message);
-    }
-
     @KafkaListener(topics = "user-service-topic", groupId = "${spring.kafka.consumer.group-id}")
     public void consumeUserEvents(String message) {
         log.info("[anomaly-service] Received message from user-service-topic");
@@ -40,7 +35,6 @@ public class KafkaConsumer {
     @KafkaListener(topics = "telemetry-service-topic", groupId = "${spring.kafka.consumer.group-id}")
     public void consumeTelemetryEvents(String message) {
         log.info("[anomaly-service] Received message from telemetry-service-topic");
-        System.out.println("[anomaly-service] telemetry-service-topic raw=" + message);
         try {
             String eventType = extractEventType(message);
             if ("ANOMALY_RECORDED".equals(eventType)) {

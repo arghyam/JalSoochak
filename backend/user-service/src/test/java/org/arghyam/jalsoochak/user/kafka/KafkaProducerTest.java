@@ -1,9 +1,15 @@
 package org.arghyam.jalsoochak.user.kafka;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -11,6 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 
@@ -138,6 +145,66 @@ class KafkaProducerTest {
                     .thenThrow(new RuntimeException("kafka down"));
 
             assertThat(producer.publishJson("topic", "mp", "payload")).isFalse();
+        }
+    }
+
+    // ── logging ───────────────────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("logging")
+    class Logging {
+
+        private static final String OTP = "482913";
+        private static final String PHONE = "919876543210";
+        private static final String OTP_EVENT_JSON =
+                "{\"eventType\":\"SEND_LOGIN_OTP\",\"officerPhoneNumber\":\"" + PHONE + "\",\"OTP\":\"" + OTP + "\"}";
+
+        private final Logger logger = (Logger) LoggerFactory.getLogger(KafkaProducer.class);
+        private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        private Level originalLevel;
+
+        @BeforeEach
+        void attachAppender() {
+            originalLevel = logger.getLevel();
+            logger.setLevel(Level.DEBUG);
+            appender.start();
+            logger.addAppender(appender);
+        }
+
+        @AfterEach
+        void detachAppender() {
+            logger.detachAppender(appender);
+            logger.setLevel(originalLevel);
+        }
+
+        @Test
+        @DisplayName("never logs the payload, which can carry a login OTP and phone numbers")
+        void neverLogsThePayload() throws JsonProcessingException {
+            when(objectMapper.writeValueAsString(any())).thenReturn(OTP_EVENT_JSON);
+            when(kafkaTemplate.send(anyString(), anyString()))
+                    .thenReturn(CompletableFuture.completedFuture(null));
+
+            producer.publishJson("common-topic", "event");
+
+            assertThat(appender.list)
+                    .isNotEmpty()
+                    .extracting(ILoggingEvent::getFormattedMessage)
+                    .noneMatch(message -> message.contains(OTP) || message.contains(PHONE));
+        }
+
+        @Test
+        @DisplayName("never logs the payload of a keyed event")
+        void neverLogsTheKeyedPayload() throws JsonProcessingException {
+            when(objectMapper.writeValueAsString(any())).thenReturn(OTP_EVENT_JSON);
+            when(kafkaTemplate.send(anyString(), anyString(), anyString()))
+                    .thenReturn(CompletableFuture.completedFuture(null));
+
+            producer.publishJson("common-topic", "mp", "event");
+
+            assertThat(appender.list)
+                    .isNotEmpty()
+                    .extracting(ILoggingEvent::getFormattedMessage)
+                    .noneMatch(message -> message.contains(OTP) || message.contains(PHONE));
         }
     }
 }

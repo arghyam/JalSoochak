@@ -8,6 +8,13 @@ import org.springframework.web.servlet.HandlerInterceptor;
 
 import java.util.regex.Pattern;
 
+/**
+ * Resolves the tenant schema from the {@code X-Tenant-Code} header into {@link TenantContext}.
+ *
+ * <p>The header is caller-supplied: this only checks its format and selects a schema, it does not
+ * authorize the caller for that tenant. Code that trusts {@link TenantContext} must check it against
+ * the JWT's {@code tenant_state_code} claim, as {@code UploadAuthService} does.
+ */
 public class TenantInterceptor implements HandlerInterceptor {
 
     private static final Logger log = LoggerFactory.getLogger(TenantInterceptor.class);

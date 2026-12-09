@@ -254,7 +254,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: "*"
+        include: "health,info,prometheus"
 
 pii:
   encryption-key: ${PII_ENCRYPTION_KEY}

@@ -31,7 +31,8 @@ public class SendLoginOtpEvent {
     @JsonProperty("whatsapp_contact_id")
     Long whatsappContactId;
 
-    /** Plaintext OTP to deliver. Never stored in plaintext in the DB. */
+    /** Plaintext OTP to deliver. Never stored in plaintext in the DB. A credential — do not log. */
+    @ToString.Exclude
     @JsonProperty("OTP")
     String otp;
 
