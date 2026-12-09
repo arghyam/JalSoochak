@@ -40,8 +40,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 @ExtendWith(MockitoExtension.class)
 class KafkaProducerTest {
 
-    private static final String DEFAULT_TOPIC = "message-service-topic";
-
     @Mock
     private KafkaTemplate<String, String> kafkaTemplate;
 
@@ -67,31 +65,6 @@ class KafkaProducerTest {
     void detachAppender() {
         logger.detachAppender(appender);
         logger.setLevel(originalLevel);
-    }
-
-    // ─────────────────────────── sendMessage ───────────────────────────────────
-
-    @Test
-    void sendMessage_publishesRawStringToDefaultTopic() {
-        kafkaProducer.sendMessage("hello world");
-
-        verify(kafkaTemplate).send(DEFAULT_TOPIC, "hello world");
-    }
-
-    @Test
-    void sendMessage_publishesEmptyString_whenMessageIsEmpty() {
-        kafkaProducer.sendMessage("");
-
-        verify(kafkaTemplate).send(DEFAULT_TOPIC, "");
-    }
-
-    @Test
-    void sendMessage_alwaysUsesHardcodedDefaultTopic_notTheCustomTopic() {
-        kafkaProducer.sendMessage("some event payload");
-
-        // Must go to message-service-topic, never to common-topic or other topics
-        verify(kafkaTemplate).send(eq(DEFAULT_TOPIC), anyString());
-        verify(kafkaTemplate, never()).send(eq("common-topic"), anyString());
     }
 
     // ─────────────────────────── publishJson ───────────────────────────────────

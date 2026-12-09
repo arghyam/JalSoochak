@@ -1,88 +1,39 @@
 package org.arghyam.jalsoochak.message.channel;
 
-import org.springframework.web.reactive.function.client.WebClientResponseException;
-
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
+import java.time.LocalDate;
 import java.util.concurrent.TimeoutException;
+
 import org.arghyam.jalsoochak.message.channel.provider.ReportSendOutcome;
 import org.arghyam.jalsoochak.message.channel.provider.WhatsAppSendException;
 import org.arghyam.jalsoochak.message.channel.provider.WhatsAppSendResult;
 import org.arghyam.jalsoochak.message.channel.provider.WhatsAppSendStage;
 import org.arghyam.jalsoochak.message.channel.provider.WhatsAppSender;
-import org.arghyam.jalsoochak.message.dto.NotificationRequest;
+import org.springframework.stereotype.Component;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
-import org.springframework.web.reactive.function.client.WebClient;
-
-import java.time.Duration;
-import java.time.LocalDate;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * WhatsApp channel, sending HSM templates through the {@link WhatsAppSender} port.
  *
- * <p>Scheduled nudges go through {@link #sendNudgeViaFlow} (a provider flow start). The plain nudge HSM
- * ({@code {{1}}} = operator name, {@code {{2}}} = date) is only used by the REST notification API.</p>
+ * <p>Scheduled nudges go through {@link #sendNudgeViaFlow} (a provider flow start).</p>
  * <p>Escalations use a document HSM template: the PDF is the document header, and the body takes
  * no parameters.</p>
  *
  * <p>Configure the WhatsApp provider's credentials and template IDs via environment variables:
  * {@code WHATSAPP_API_URL}, {@code WHATSAPP_USERNAME}, {@code WHATSAPP_PASSWORD},
- * {@code WHATSAPP_NUDGE_TEMPLATE_ID}, {@code WHATSAPP_ESCALATION_TEMPLATE_ID}.</p>
+ * {@code WHATSAPP_ESCALATION_TEMPLATE_ID}.</p>
  */
 @Component
 @RequiredArgsConstructor
 @Slf4j
-public class WhatsAppChannel implements NotificationChannel {
+public class WhatsAppChannel {
 
     private final WhatsAppSender whatsAppSender;
-
-    @Override
-    public String channelType() {
-        return "WHATSAPP";
-    }
-
-    @Override
-    public boolean send(NotificationRequest request) {
-        try {
-            Long contactId = whatsAppSender.optIn(request.getRecipient());
-            whatsAppSender.sendNudgeHsm(contactId, request.getBody(),
-                    request.getDate() != null ? request.getDate() : "");
-            log.info("[WHATSAPP] Nudge HSM sent");
-            log.debug("[WHATSAPP] Nudge HSM sent to {}", request.getRecipient());
-            return true;
-        } catch (Exception ex) {
-            log.error("[WHATSAPP] Failed nudge delivery: {}", ex.getMessage(), ex);
-            return false;
-        }
-    }
-
-    /**
-     * Sends the nudge HSM template with two variables. REST notification API only — the scheduled
-     * nudge starts the provider flow instead ({@link #sendNudgeViaFlow}).
-     *
-     * @param phone        recipient WhatsApp phone number (E.164 format)
-     * @param operatorName operator name for template {@code {{1}}}
-     * @param date         today's date string for template {@code {{2}}}
-     * @return {@code true} if the message was accepted by the WhatsApp provider
-     */
-    public boolean sendNudge(String phone, String operatorName, String date) {
-        try {
-            Long contactId = whatsAppSender.optIn(phone);
-            whatsAppSender.sendNudgeHsm(contactId, operatorName, date);
-            log.info("[WHATSAPP] Nudge HSM sent");
-            log.debug("[WHATSAPP] Nudge HSM sent to {}", phone);
-            return true;
-        } catch (Exception ex) {
-            log.error("[WHATSAPP] Failed nudge delivery: {}", ex.getMessage(), ex);
-            return false;
-        }
-    }
 
     /**
      * Initiates a nudge flow using an already-resolved WhatsApp contact ID.

@@ -79,17 +79,6 @@ spring:
 
 notification:
   channel:
-    # ── Webhook / Push Notification ─────────────────────────
-    webhook:
-      url: "" # Default webhook endpoint URL
-      secret: "" # Shared secret for request signing
-
-    # ── Email via SendGrid ──────────────────────────────────
-    email:
-      sendgrid-api-key: "" # SendGrid API key
-      from-address: "noreply@example.com"
-      from-name: "Water Management Platform"
-
     # ── Email via SMTP (JavaMailSender) ─────────────────────
     smtp:
       from-address: ${MAIL_FROM_EMAIL:noreply@example.com}
