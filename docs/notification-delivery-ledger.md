@@ -61,6 +61,10 @@ An `UNRESOLVED` or `NOT_TRACKED` row can still be settled by a late report. Each
    - A report that fails to build or upload is recorded on the same row (`FAILED_GENERATION`, `FAILED_UPLOAD`).
 2. **Close.** The send's outcome is recorded with the provider's message id, its own word for the
    acceptance, and the latency from opening the row to the provider's answer.
+   - A report that echoes our reference can settle the row before the send's answer returns (or times
+     out). Once `delivery_settled_at` is set, the close keeps the report's `delivery_status`,
+     `provider_status`, error and cost. It still writes `dispatch_status`, `failure_stage`, the message
+     id, the template, `latency_ms` and `dispatched_at`.
 3. **Skip.** A recipient with nothing to send to is recorded directly as `SKIPPED_NO_CONTACT`.
 
 **The ledger never throws into a send.** A database outage or a missing migration costs a WARN and a
