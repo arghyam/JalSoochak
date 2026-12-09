@@ -9,6 +9,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import java.net.URI;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.mockJwt;
@@ -167,12 +169,17 @@ class SecurityConfigTest {
             "/telemetry/actuator/env",
             "/message/actuator/heapdump",
             "/scheme/actuator/env",
-            "/analytics/actuator/health"
+            "/analytics/actuator/health",
+            // The routes' StripPrefix drops empty segments, so these reach /actuator/** upstream
+            "/user//actuator/health",
+            "/message//actuator/prometheus",
+            "/scheme///actuator/env"
     })
     void serviceActuatorsAreNotReachableThroughTheGatewayEvenWithAJwt(String path) {
+        // A java.net.URI keeps the repeated separators that uri(String) would collapse.
         int status = webTestClient.mutateWith(mockJwt())
                 .get()
-                .uri(path)
+                .uri(URI.create(path))
                 .exchange()
                 .returnResult(Void.class)
                 .getStatus()
