@@ -115,11 +115,19 @@ public class SecurityConfig {
             "/analytics/v3/api-docs/**"
     };
 
+    /**
+     * Each service's actuator, reached through its {@code /<service>} route alias. Denied to every
+     * caller, token or not: monitoring scrapes the services directly, and nothing outside the
+     * cluster needs a service's internals. The gateway's own {@code /actuator/**} is not matched.
+     */
+    private static final String SERVICE_ACTUATORS = "/*/actuator/**";
+
     @Bean
     public SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http) {
         http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .authorizeExchange(auth -> auth
+                        .pathMatchers(SERVICE_ACTUATORS).denyAll()
                         .pathMatchers(bothForms("/user", USER_SERVICE_PUBLIC)).permitAll()
                         .pathMatchers(HttpMethod.GET, bothForms("/user", USER_SERVICE_PUBLIC_READS)).permitAll()
                         .pathMatchers(bothForms("/telemetry", TELEMETRY_SERVICE_STAFF)).authenticated()
