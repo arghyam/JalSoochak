@@ -87,9 +87,6 @@ class SecurityConfigTest {
             "/api/v1/telemetry/readings",
             "/telemetry/api/v1/telemetry/readings",
             "/api/v1/telemetry/readings/formats/csv",
-            // message-service
-            "/api/v1/message/trigger-welcome-message",
-            "/message/api/v1/message/trigger-welcome-message",
             // message-service: provider delivery reports (provider signature or shared token)
             "/api/v1/message/delivery-receipts/sendgrid",
             "/message/api/v1/message/delivery-receipts/smscountry"
@@ -110,6 +107,16 @@ class SecurityConfigTest {
     })
     void officerReadingCorrectionsRequireAJwtDespiteTheTelemetryPrefixBeingPublic(String path) {
         assertRequiresJwt(HttpMethod.PATCH, path);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "/api/v1/message/trigger-welcome-message",
+            "/message/api/v1/message/trigger-welcome-message"
+    })
+    void messageServicePublishesOnlyItsDeliveryReceipts(String path) {
+        // message-service deleted its welcome trigger; the chatbot calls telemetry's.
+        assertRequiresJwt(HttpMethod.POST, path);
     }
 
     @Test
