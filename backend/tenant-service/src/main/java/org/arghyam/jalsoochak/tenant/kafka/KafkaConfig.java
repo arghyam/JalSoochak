@@ -29,18 +29,41 @@ public class KafkaConfig {
 
     // ── Producer ──────────────────────────────────────────────
 
+    /**
+     * How long a send may block its caller waiting for topic metadata or buffer space; Kafka's default is
+     * 60 s. The scheduled notification jobs publish one event per recipient on the single scheduler
+     * thread, so with the default a broker outage held that thread for a minute per event.
+     */
+    private static final int MAX_BLOCK_MS = 5_000;
+
+    /**
+     * How long a record may wait for the broker's acknowledgement, retries included, before its send
+     * fails; Kafka's default is 120 s. Must be at least {@code linger.ms + request.timeout.ms} (0 + 30 s).
+     */
+    private static final int DELIVERY_TIMEOUT_MS = 30_000;
+
+    /** Built from this map alone: Spring Boot's {@code spring.kafka.producer.*} settings do not reach it. */
     @Bean
     public ProducerFactory<String, String> producerFactory() {
         Map<String, Object> props = new HashMap<>();
         props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        props.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, MAX_BLOCK_MS);
+        props.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, DELIVERY_TIMEOUT_MS);
         return new DefaultKafkaProducerFactory<>(props);
     }
 
+    /**
+     * A failed send is logged by {@link PublishFailureListener}, without the payload, and counted by the
+     * template's {@code spring.kafka.template} timer ({@code result=failure}), tagged here with its topic.
+     */
     @Bean
-    public KafkaTemplate<String, String> kafkaTemplate() {
-        return new KafkaTemplate<>(producerFactory());
+    public KafkaTemplate<String, String> kafkaTemplate(ProducerFactory<String, String> producerFactory) {
+        KafkaTemplate<String, String> template = new KafkaTemplate<>(producerFactory);
+        template.setProducerListener(new PublishFailureListener());
+        template.setMicrometerTagsProvider(producerRecord -> Map.of("topic", producerRecord.topic()));
+        return template;
     }
 
     // ── Consumer ──────────────────────────────────────────────

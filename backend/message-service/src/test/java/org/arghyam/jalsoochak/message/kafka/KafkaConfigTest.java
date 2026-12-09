@@ -1,19 +1,35 @@
 package org.arghyam.jalsoochak.message.kafka;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.producer.MockProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.errors.TimeoutException;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.ssl.SslBundles;
+import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.ConsumerRecordRecoverer;
+import org.springframework.kafka.mock.MockProducerFactory;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
 import java.util.List;
@@ -27,7 +43,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 /**
- * Unit tests for {@link KafkaConfig}'s consumer settings and {@link KafkaConfig#neverBlockingRecoverer}.
+ * Unit tests for {@link KafkaConfig}'s producer and consumer settings and
+ * {@link KafkaConfig#neverBlockingRecoverer}.
  *
  * <p>A recoverer that throws makes {@code DefaultErrorHandler} seek back to the failed offset, which
  * re-runs the listener forever. For handlers that send WhatsApp messages that loop is not a retry, it
@@ -159,8 +176,85 @@ class KafkaConfigTest {
     }
 
     private static Map<String, Object> consumerConfig(KafkaProperties properties) {
-        KafkaConfig config = new KafkaConfig(properties,
-                new StaticListableBeanFactory().getBeanProvider(SslBundles.class));
-        return config.consumerFactory().getConfigurationProperties();
+        return config(properties).consumerFactory().getConfigurationProperties();
+    }
+
+    private static KafkaConfig config(KafkaProperties properties) {
+        return new KafkaConfig(properties, new StaticListableBeanFactory().getBeanProvider(SslBundles.class));
+    }
+
+    // ───────────────────────── producer settings ─────────────────────────
+
+    /**
+     * Kafka's defaults let a send block for 60 s on an unreachable broker and wait 120 s for delivery.
+     * Publishes run on the {@code common-topic} listener thread, so a broker outage stalled every
+     * notification on the pod for a minute per publish.
+     */
+    @Test
+    void producerFactory_boundsHowLongASendBlocksAndWaitsForDelivery() {
+        KafkaConfig config = config(new KafkaProperties());
+        ReflectionTestUtils.setField(config, "bootstrapServers", "broker:9092");
+
+        assertThat(config.producerFactory().getConfigurationProperties())
+                .containsEntry(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, "broker:9092")
+                .containsEntry(ProducerConfig.MAX_BLOCK_MS_CONFIG, 5_000)
+                .containsEntry(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 30_000);
+    }
+
+    @Test
+    void kafkaTemplate_countsAFailedPublishUnderItsTopic() {
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+
+        failOneDeadLetterPublish(meterRegistry);
+
+        Timer failures = meterRegistry.find("spring.kafka.template")
+                .tags("topic", "common-topic.DLT", "result", "failure")
+                .timer();
+        assertThat(failures).isNotNull();
+        assertThat(failures.count()).isEqualTo(1);
+    }
+
+    /**
+     * Spring Kafka's default producer listener logs the start of the payload at ERROR. A dead-lettered
+     * NUDGE carries the operator's phone number near its start, which {@link KafkaConfig#neverBlockingRecoverer}
+     * takes care to redact and keep at DEBUG.
+     */
+    @Test
+    void kafkaTemplate_logsAFailedPublishAtError_withoutThePayload() {
+        Logger rootLogger = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        rootLogger.addAppender(appender);
+        try {
+            failOneDeadLetterPublish(new SimpleMeterRegistry());
+        } finally {
+            rootLogger.detachAppender(appender);
+        }
+
+        assertThat(appender.list)
+                .filteredOn(event -> event.getLevel() == Level.ERROR)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .anyMatch(message -> message.contains("common-topic.DLT"));
+        assertThat(appender.list)
+                .filteredOn(event -> event.getLevel().isGreaterOrEqual(Level.INFO))
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .noneMatch(message -> message.contains("919876543210"));
+    }
+
+    private static void failOneDeadLetterPublish(MeterRegistry meterRegistry) {
+        MockProducer<String, String> producer =
+                new MockProducer<>(false, new StringSerializer(), new StringSerializer());
+        KafkaTemplate<String, String> template =
+                config(new KafkaProperties()).kafkaTemplate(new MockProducerFactory<>(() -> producer));
+        // The template builds its timer from the context's MeterRegistry once every singleton exists.
+        GenericApplicationContext context = new GenericApplicationContext();
+        context.registerBean(MeterRegistry.class, () -> meterRegistry);
+        context.refresh();
+        template.setApplicationContext(context);
+        template.afterSingletonsInstantiated();
+
+        template.send("common-topic.DLT", "1:77",
+                "{\"eventType\":\"NUDGE\",\"recipientPhone\":\"919876543210\",\"operatorName\":\"Operator\"}");
+        producer.errorNext(new TimeoutException("Topic common-topic.DLT not present in metadata after 5000 ms."));
     }
 }
