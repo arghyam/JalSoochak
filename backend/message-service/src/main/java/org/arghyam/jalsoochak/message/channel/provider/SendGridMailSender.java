@@ -69,7 +69,7 @@ public class SendGridMailSender implements EmailSender {
     private static final String MESSAGES_PATH = "/v3/messages";
     private static final Duration LOOKUP_TIMEOUT = Duration.ofSeconds(20);
 
-    /** What {@code notifications.email.send-timeout} defaults to; the same bound the Glific calls use. */
+    /** What {@code notifications.email.send-timeout} defaults to; the same bound the WhatsApp provider calls use. */
     public static final Duration DEFAULT_SEND_TIMEOUT = Duration.ofSeconds(30);
 
     private final SendGridSettings settings;
