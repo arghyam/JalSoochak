@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
+import reactor.core.Exceptions;
 
 import java.net.URI;
 import java.time.Duration;
@@ -22,6 +23,8 @@ import java.util.Locale;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.TimeoutException;
 
 /**
  * {@link EmailSender} implementation that delivers transactional emails via
@@ -66,27 +69,49 @@ public class SendGridMailSender implements EmailSender {
     private static final String MESSAGES_PATH = "/v3/messages";
     private static final Duration LOOKUP_TIMEOUT = Duration.ofSeconds(20);
 
+    /** What {@code notifications.email.send-timeout} defaults to; the same bound the Glific calls use. */
+    public static final Duration DEFAULT_SEND_TIMEOUT = Duration.ofSeconds(30);
+
     private final SendGridSettings settings;
     private final WebClient webClient;
     private final boolean statusLookupEnabled;
+    private final Duration sendTimeout;
 
     /**
      * @param settings         the account this instance sends through
      * @param webClientBuilder the shared builder; each instance builds its own client
      */
     public SendGridMailSender(SendGridSettings settings, WebClient.Builder webClientBuilder) {
-        this(settings, webClientBuilder, false);
+        this(settings, webClientBuilder, false, DEFAULT_SEND_TIMEOUT);
     }
 
     /**
      * @param statusLookupEnabled whether {@link #lookupStatuses} may query the Email Activity API — a
      *                            paid add-on on SendGrid's side, so off unless the account has it
+     * @param sendTimeout         how long {@link #send} waits for SendGrid's answer
+     *                            ({@code notifications.email.send-timeout}); past it the send is
+     *                            {@link EmailDeliveryUnconfirmedException unconfirmed}
+     * @throws IllegalArgumentException if {@code sendTimeout} is not positive
      */
     public SendGridMailSender(SendGridSettings settings, WebClient.Builder webClientBuilder,
-                              boolean statusLookupEnabled) {
+                              boolean statusLookupEnabled, Duration sendTimeout) {
         this.settings = settings;
         this.webClient = webClientBuilder.build();
         this.statusLookupEnabled = statusLookupEnabled;
+        this.sendTimeout = requirePositiveSendTimeout(sendTimeout);
+    }
+
+    /**
+     * A zero or negative timeout would fail every send at once, so it is refused where the sender is
+     * built: at startup for the system default and the tenant factory.
+     */
+    static Duration requirePositiveSendTimeout(Duration sendTimeout) {
+        Objects.requireNonNull(sendTimeout, "notifications.email.send-timeout must be set");
+        if (sendTimeout.isZero() || sendTimeout.isNegative()) {
+            throw new IllegalArgumentException(
+                    "notifications.email.send-timeout must be positive, but was " + sendTimeout);
+        }
+        return sendTimeout;
     }
 
     @Override
@@ -189,6 +214,9 @@ public class SendGridMailSender implements EmailSender {
                     .bodyValue(payload)
                     .retrieve()
                     .toBodilessEntity()
+                    // The operator rather than block(Duration): its expiry is a TimeoutException, told
+                    // apart from other failures by type instead of by Reactor's message text.
+                    .timeout(sendTimeout)
                     .block();
 
             String messageId = response == null ? null : response.getHeaders().getFirst(MESSAGE_ID_HEADER);
@@ -202,6 +230,12 @@ public class SendGridMailSender implements EmailSender {
             throw new RuntimeException(
                     "SendGrid returned HTTP " + e.getStatusCode().value() + ": " + e.getResponseBodyAsString(), e);
         } catch (RuntimeException e) {
+            if (Exceptions.unwrap(e) instanceof TimeoutException) {
+                log.error("[SendGridMailSender] no answer within {} template={}; SendGrid may still deliver it",
+                        sendTimeout, request.template());
+                throw new EmailDeliveryUnconfirmedException(
+                        "SendGrid did not answer within " + sendTimeout + " for " + request.template(), e);
+            }
             log.error("[SendGridMailSender] failure template={}: {}", request.template(), e.getMessage(), e);
             throw new RuntimeException("SendGridMailSender failure for " + request.template(), e);
         }

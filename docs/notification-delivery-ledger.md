@@ -255,6 +255,7 @@ and not sent.
 | `notifications.ledger.stats.cron` | `NOTIFICATIONS_LEDGER_STATS_CRON` | `0 30 9 * * *` (IST) |
 | `notifications.email.webhook.verification-keys` / `.mode` | `NOTIFICATIONS_EMAIL_WEBHOOK_*` | empty / `ENFORCE` |
 | `notifications.email.status-lookup.enabled` | `NOTIFICATIONS_EMAIL_STATUS_LOOKUP_ENABLED` | `false` |
+| `notifications.email.send-timeout` (past it, `DELIVERY_UNCONFIRMED`) | `NOTIFICATIONS_EMAIL_SEND_TIMEOUT` | `30s` |
 | `notifications.sms.delivery-report.url` | `NOTIFICATIONS_SMS_DELIVERY_REPORT_URL` | empty |
 | `notifications.sms.webhook.token-hashes` / `.mode` | `NOTIFICATIONS_SMS_WEBHOOK_*` | empty / `ENFORCE` |
 | `whatsapp.status.reconcile.max-pages-cap` | `WHATSAPP_STATUS_RECONCILE_MAX_PAGES_CAP` | `400` |

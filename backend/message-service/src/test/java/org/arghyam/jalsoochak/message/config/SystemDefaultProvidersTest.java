@@ -1,8 +1,10 @@
 package org.arghyam.jalsoochak.message.config;
 
+import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
 
+import org.arghyam.jalsoochak.message.channel.provider.EmailDeliveryUnconfirmedException;
 import org.arghyam.jalsoochak.message.channel.provider.EmailSender;
 import org.arghyam.jalsoochak.message.channel.provider.SmsSender;
 import org.arghyam.jalsoochak.message.dto.MailRequest;
@@ -194,6 +196,18 @@ class SystemDefaultProvidersTest {
         var data = body.get("personalizations").get(0).get("dynamic_template_data");
         assertThat(data.get("logo_image").asText()).isEqualTo(LOGO);
         assertThat(data.get("reset_link").asText()).isEqualTo("https://reset/tok");
+    }
+
+    @Test
+    void systemDefaultSendGridSender_waitsNoLongerThanTheConfiguredSendTimeout() {
+        wireMockServer.stubFor(post(urlEqualTo(MAIL_SEND_PATH))
+                .willReturn(aResponse().withStatus(202).withFixedDelay(3_000)));
+        EmailSender sender = providers.systemDefaultSendGridSender(
+                mailProperties(sendGrid(API_KEY, templates())), WebClient.builder(), false, Duration.ofMillis(200));
+
+        assertThatThrownBy(() -> sender.send(new MailRequest("user@example.com", MailTemplate.PASSWORD_RESET,
+                Map.of("reset_link", "https://reset/tok", "expiry_minutes", 30))))
+                .isInstanceOf(EmailDeliveryUnconfirmedException.class);
     }
 
     @Test

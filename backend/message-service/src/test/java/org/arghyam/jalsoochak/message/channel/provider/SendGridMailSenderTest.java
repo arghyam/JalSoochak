@@ -10,8 +10,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import java.time.Duration;
 import java.util.Map;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -35,6 +37,7 @@ class SendGridMailSenderTest {
     @RegisterExtension
     static WireMockExtension wireMockServer = WireMockExtension.newInstance().build();
 
+    private SendGridSettings settings;
     private SendGridMailSender sender;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -43,6 +46,8 @@ class SendGridMailSenderTest {
     private static final String FROM                  = "noreply@jalsoochak.in";
     private static final String FROM_NAME             = "Jalsoochak";
     private static final String LOGO                  = "https://logo.url/logo.png";
+    /** Far longer than any send timeout these tests set. */
+    private static final int    SLOW_ANSWER_MS        = 3_000;
 
     private static final String T_PASSWORD_RESET         = "d-9d83de3639254c18b86fa2834f4a5db1";
     private static final String T_REINVITATION           = "d-3710ff4d9d874cf1950c589c6f71d752";
@@ -52,7 +57,7 @@ class SendGridMailSenderTest {
 
     @BeforeEach
     void setUp() {
-        SendGridSettings settings = new SendGridSettings(
+        settings = new SendGridSettings(
                 wireMockServer.baseUrl(), API_KEY, FROM, FROM_NAME, LOGO,
                 new SendGridSettings.Templates(
                         T_PASSWORD_RESET, T_REINVITATION, T_DEFAULT_INVITATION,
@@ -161,6 +166,32 @@ class SendGridMailSenderTest {
     }
 
     // ─────────────────────── Helpers ───────────────────────────────────────────
+
+    // ─────────────────────── Send timeout ──────────────────────────────────────
+
+    @Test
+    void send_givesUpAtTheSendTimeout_asDeliveryUnconfirmed() {
+        wireMockServer.stubFor(post(urlEqualTo(MAIL_SEND_PATH))
+                .willReturn(aResponse().withStatus(202).withFixedDelay(SLOW_ANSWER_MS)));
+        SendGridMailSender impatient = new SendGridMailSender(settings, WebClient.builder(), false,
+                Duration.ofMillis(200));
+
+        long start = System.nanoTime();
+        assertThatThrownBy(() -> impatient.send(new MailRequest("to@example.com", MailTemplate.PASSWORD_RESET,
+                baseVarsFor(MailTemplate.PASSWORD_RESET))))
+                .isInstanceOf(EmailDeliveryUnconfirmedException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(SLOW_ANSWER_MS));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PT0S", "PT-1S"})
+    void aSendTimeoutThatIsNotPositive_isRefused(String timeout) {
+        Duration sendTimeout = Duration.parse(timeout);
+
+        assertThatThrownBy(() -> new SendGridMailSender(settings, WebClient.builder(), false, sendTimeout))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("notifications.email.send-timeout");
+    }
 
     private void stubOk() {
         wireMockServer.stubFor(post(urlEqualTo(MAIL_SEND_PATH))

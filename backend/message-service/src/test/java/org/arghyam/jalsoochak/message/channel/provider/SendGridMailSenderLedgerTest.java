@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -35,7 +36,7 @@ class SendGridMailSenderLedgerTest {
     private SendGridMailSender sender(boolean lookup) {
         return new SendGridMailSender(new SendGridSettings(wireMock.baseUrl(), "SG.test-key", "noreply@example.org",
                 "Jal", "https://logo", new SendGridSettings.Templates("d-pw", "d-re", "d-def", "d-su", "d-sa")),
-                WebClient.builder(), lookup);
+                WebClient.builder(), lookup, Duration.ofSeconds(30));
     }
 
     private static MailRequest request(String trackingRef) {
