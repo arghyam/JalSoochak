@@ -21,6 +21,7 @@ import org.arghyam.jalsoochak.telemetry.util.ReadingTime;
 import org.arghyam.jalsoochak.telemetry.service.capture.ManualReadingMaxValues;
 import org.arghyam.jalsoochak.telemetry.service.capture.ImageReadingCapture;
 import org.arghyam.jalsoochak.telemetry.service.capture.PduDayLimit;
+import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuard;
 import org.arghyam.jalsoochak.telemetry.service.capture.SubmittedValueCapture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -120,6 +121,7 @@ class BfmReadingServicePlaceholderRowTest {
                 new SubmittedValueCapture(mock(ManualReadingMaxValues.class)),
                 pduDayLimit,
                 calculationParametersSnapshotter,
+                mock(ReadingBelowPreviousGuard.class),
                 null);
     }
 
@@ -314,6 +316,7 @@ class BfmReadingServicePlaceholderRowTest {
                 ReadingChannel.BFM.getCode(),
                 null,
                 0,
+                0,
                 null
         );
 
@@ -352,6 +355,7 @@ class BfmReadingServicePlaceholderRowTest {
                 readingAt,
                 ReadingChannel.BFM.getCode(),
                 null,
+                0,
                 0,
                 null
         );

@@ -9,8 +9,10 @@ import org.arghyam.jalsoochak.tenant.dto.internal.IncludedWorkStatusesConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.ManualReadingMaxValueConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.MessagingAllowedHostsConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.RegularityThresholdConfigDTO;
+import org.arghyam.jalsoochak.tenant.dto.internal.SimpleConfigValueDTO;
 import org.arghyam.jalsoochak.tenant.dto.request.SetSystemConfigRequestDTO;
 import org.arghyam.jalsoochak.tenant.dto.response.SystemConfigResponseDTO;
+import org.arghyam.jalsoochak.tenant.enums.ReadingBelowPreviousCheckMode;
 import org.arghyam.jalsoochak.tenant.enums.SystemConfigKeyEnum;
 import org.arghyam.jalsoochak.tenant.event.IncludedWorkStatusesUpdatedEvent;
 import org.arghyam.jalsoochak.tenant.event.RegularityThresholdUpdatedEvent;
@@ -134,6 +136,15 @@ public class SystemManagementServiceImpl implements SystemManagementService {
                 }
                 ManualReadingMaxValueConfigDTO maxValuesDto = (ManualReadingMaxValueConfigDTO) dto;
                 maxValuesDto.setMaxValues(maxValuesDto.validatedMaxValues());
+            }
+
+            if (key == SystemConfigKeyEnum.READING_BELOW_PREVIOUS_CHECK) {
+                // Stored, an unknown mode would read as OFF in telemetry without saying so.
+                if (dto == null) {
+                    throw new InvalidConfigValueException("READING_BELOW_PREVIOUS_CHECK must not be null");
+                }
+                SimpleConfigValueDTO modeDto = (SimpleConfigValueDTO) dto;
+                modeDto.setValue(ReadingBelowPreviousCheckMode.fromValue(modeDto.getValue()).name());
             }
 
             String serialized;

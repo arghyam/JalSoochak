@@ -9,6 +9,7 @@ import java.util.List;
 import org.arghyam.jalsoochak.tenant.dto.internal.ElmFormulaConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.ManualReadingMaxValueConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.EmailProviderConfigDTO;
+import org.arghyam.jalsoochak.tenant.dto.internal.SimpleConfigValueDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.SituationReportLayoutConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.SmsProviderConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.WhatsAppMessagesConfigDTO;
@@ -161,6 +162,19 @@ class TenantConfigKeyEnumTest {
             assertThat(key.getDtoClass()).isEqualTo(ManualReadingMaxValueConfigDTO.class);
             assertThat(key.isPublic()).isFalse();
             // Optional: an unset channel has no limit, so existing tenants stay CONFIGURED.
+            assertThat(key.isMandatory()).isFalse();
+            assertThat(key.isManagedValue()).isFalse();
+        }
+
+        @Test
+        @DisplayName("TENANT_READING_BELOW_PREVIOUS_CHECK is generic, private, optional and writable through PUT /config")
+        void tenantReadingBelowPreviousCheck_hasExpectedFlags() {
+            TenantConfigKeyEnum key = TenantConfigKeyEnum.TENANT_READING_BELOW_PREVIOUS_CHECK;
+
+            assertThat(key.getType()).isEqualTo(TenantConfigKeyEnum.ConfigType.GENERIC);
+            assertThat(key.getDtoClass()).isEqualTo(SimpleConfigValueDTO.class);
+            assertThat(key.isPublic()).isFalse();
+            // Optional: unset means the system value, then OFF, so existing tenants stay CONFIGURED.
             assertThat(key.isMandatory()).isFalse();
             assertThat(key.isManagedValue()).isFalse();
         }

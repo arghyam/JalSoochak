@@ -110,7 +110,17 @@ public enum TelemetryErrorCode {
      * could otherwise solve for the scheme's connection count and the per-person limit in two
      * submissions. The numbers stay in the anomaly row, the Kafka event and the server log.
      */
-    ABNORMAL_READING("ABNORMAL_READING");
+    ABNORMAL_READING("ABNORMAL_READING"),
+
+    /**
+     * A running-total reading (BFM, ELM) is lower than the scheme's last confirmed reading before its
+     * day, and the tenant enforces the check.
+     *
+     * <p><b>Names no value.</b> Neither the message nor {@code lastConfirmedReading} carries the
+     * previous reading, or an API-key holder could read any scheme's last reading by submitting a tiny
+     * number. It stays in the anomaly row, the Kafka event and the server log.
+     */
+    READING_BELOW_PREVIOUS("READING_BELOW_PREVIOUS");
 
     private final String code;
 
