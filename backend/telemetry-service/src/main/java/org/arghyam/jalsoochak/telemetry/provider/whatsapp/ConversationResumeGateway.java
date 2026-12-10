@@ -18,4 +18,15 @@ public interface ConversationResumeGateway {
      * @param result    the processing outcome; {@code null} is sent as an unsuccessful result
      */
     void resumeReadingsFlow(String contactId, String jobId, CreateReadingResponse result);
+
+    /**
+     * As {@link #resumeReadingsFlow(String, String, CreateReadingResponse)}, but resumes
+     * {@code flowId} instead of the configured flow when it is a valid id. Implementations that
+     * cannot target another flow ignore it.
+     *
+     * @param flowId the flow the conversation is waiting in; {@code null} or blank keeps the configured flow
+     */
+    default void resumeReadingsFlow(String contactId, String jobId, CreateReadingResponse result, String flowId) {
+        resumeReadingsFlow(contactId, jobId, result);
+    }
 }

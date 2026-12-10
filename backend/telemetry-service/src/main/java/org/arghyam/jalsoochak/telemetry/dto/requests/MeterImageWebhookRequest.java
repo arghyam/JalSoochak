@@ -32,4 +32,11 @@ public class MeterImageWebhookRequest {
      */
     @JsonProperty("isMeterReplaced")
     private Boolean isMeterReplaced;
+
+    /**
+     * Optional WhatsApp flow id to resume with the processing result, for a flow other than the one
+     * configured in {@code whatsapp.resume.flow-id} (e.g. a separate test flow). Null or blank keeps
+     * the configured flow, so existing flows are unaffected.
+     */
+    private String resumeFlowId;
 }
