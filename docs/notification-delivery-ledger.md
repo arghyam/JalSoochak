@@ -259,12 +259,15 @@ and not sent.
 | `notifications.ledger.stats.cron` | `NOTIFICATIONS_LEDGER_STATS_CRON` | `0 30 9 * * *` (IST) |
 | `notifications.email.webhook.verification-keys` / `.mode` | `NOTIFICATIONS_EMAIL_WEBHOOK_*` | empty / `ENFORCE` |
 | `notifications.email.status-lookup.enabled` | `NOTIFICATIONS_EMAIL_STATUS_LOOKUP_ENABLED` | `false` |
-| `notifications.email.send-timeout` (past it, `DELIVERY_UNCONFIRMED`) | `NOTIFICATIONS_EMAIL_SEND_TIMEOUT` | `30s` |
+| `notifications.email.send-timeout` (SendGrid only; past it, `DELIVERY_UNCONFIRMED`) | `NOTIFICATIONS_EMAIL_SEND_TIMEOUT` | `30s` |
 | `notifications.sms.delivery-report.url` | `NOTIFICATIONS_SMS_DELIVERY_REPORT_URL` | empty |
 | `notifications.sms.webhook.token-hashes` / `.mode` | `NOTIFICATIONS_SMS_WEBHOOK_*` | empty / `ENFORCE` |
 | `whatsapp.status.reconcile.max-pages-cap` | `WHATSAPP_STATUS_RECONCILE_MAX_PAGES_CAP` | `400` |
 | `whatsapp.status.ledger.incremental.enabled` | `WHATSAPP_STATUS_LEDGER_INCREMENTAL_ENABLED` | `true` |
 | `whatsapp.status.ledger.sweep-max-per-pass` | `WHATSAPP_STATUS_LEDGER_SWEEP_MAX_PER_PASS` | `200` |
+
+SMTP ignores `notifications.email.send-timeout`. Its sends are bounded by the `mail.smtp.*` session
+timeouts (30 s each), and a send that times out there is recorded as `FAILED_DELIVERY`.
 
 analytics-service settings:
 
