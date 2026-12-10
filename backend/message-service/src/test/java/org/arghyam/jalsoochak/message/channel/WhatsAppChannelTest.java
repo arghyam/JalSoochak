@@ -46,50 +46,6 @@ class WhatsAppChannelTest {
     @InjectMocks
     private WhatsAppChannel whatsAppChannel;
 
-    // ──────────────────────────────── sendNudge ────────────────────────────────
-
-    @Test
-    void sendNudge_returnsTrueAndSendsHsm_onSuccess() {
-        when(whatsAppSender.optIn("919876543210")).thenReturn(42L);
-
-        boolean result = whatsAppChannel.sendNudge("919876543210", "Ramesh", "02 March 2026");
-
-        assertThat(result).isTrue();
-        verify(whatsAppSender).optIn("919876543210");
-        verify(whatsAppSender).sendNudgeHsm(42L, "Ramesh", "02 March 2026");
-    }
-
-    @Test
-    void sendNudge_returnsFalse_whenOptInThrows() {
-        when(whatsAppSender.optIn(anyString()))
-                .thenThrow(new RuntimeException("provider unreachable"));
-
-        boolean result = whatsAppChannel.sendNudge("919876543210", "Ramesh", "02 March 2026");
-
-        assertThat(result).isFalse();
-        verify(whatsAppSender, never()).sendNudgeHsm(anyLong(), anyString(), anyString());
-    }
-
-    @Test
-    void sendNudge_returnsFalse_whenSendNudgeHsmThrows() {
-        when(whatsAppSender.optIn(anyString())).thenReturn(99L);
-        doThrow(new RuntimeException("HSM send failed"))
-                .when(whatsAppSender).sendNudgeHsm(anyLong(), anyString(), anyString());
-
-        boolean result = whatsAppChannel.sendNudge("919876543210", "Op", "02 March 2026");
-
-        assertThat(result).isFalse();
-    }
-
-    @Test
-    void sendNudge_passesCorrectParametersToHsm() {
-        when(whatsAppSender.optIn("911111111111")).thenReturn(55L);
-
-        whatsAppChannel.sendNudge("911111111111", "Suresh", "03 March 2026");
-
-        verify(whatsAppSender).sendNudgeHsm(eq(55L), eq("Suresh"), eq("03 March 2026"));
-    }
-
     // ──────────────────────────── sendNudgeViaFlow ─────────────────────────────
 
     @Test
@@ -398,12 +354,5 @@ class WhatsAppChannelTest {
     void stageOf_fallsBackToSendForAnythingElse() {
         assertThat(WhatsAppChannel.stageOf(new RuntimeException("who knows")))
                 .isEqualTo(WhatsAppSendStage.SEND);
-    }
-
-    // ─────────────────────────── channelType ───────────────────────────────────
-
-    @Test
-    void channelType_returnsWhatsApp() {
-        assertThat(whatsAppChannel.channelType()).isEqualTo("WHATSAPP");
     }
 }

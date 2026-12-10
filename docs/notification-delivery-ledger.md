@@ -61,6 +61,10 @@ An `UNRESOLVED` or `NOT_TRACKED` row can still be settled by a late report. Each
    - A report that fails to build or upload is recorded on the same row (`FAILED_GENERATION`, `FAILED_UPLOAD`).
 2. **Close.** The send's outcome is recorded with the provider's message id, its own word for the
    acceptance, and the latency from opening the row to the provider's answer.
+   - A report that echoes our reference can settle the row before the send's answer returns (or times
+     out). Once `delivery_settled_at` is set, the close keeps the report's `delivery_status`,
+     `provider_status`, error and cost. It still writes `dispatch_status`, `failure_stage`, the message
+     id, the template, `latency_ms` and `dispatched_at`.
 3. **Skip.** A recipient with nothing to send to is recorded directly as `SKIPPED_NO_CONTACT`.
 
 **The ledger never throws into a send.** A database outage or a missing migration costs a WARN and a
@@ -255,11 +259,15 @@ and not sent.
 | `notifications.ledger.stats.cron` | `NOTIFICATIONS_LEDGER_STATS_CRON` | `0 30 9 * * *` (IST) |
 | `notifications.email.webhook.verification-keys` / `.mode` | `NOTIFICATIONS_EMAIL_WEBHOOK_*` | empty / `ENFORCE` |
 | `notifications.email.status-lookup.enabled` | `NOTIFICATIONS_EMAIL_STATUS_LOOKUP_ENABLED` | `false` |
+| `notifications.email.send-timeout` (SendGrid only; past it, `DELIVERY_UNCONFIRMED`) | `NOTIFICATIONS_EMAIL_SEND_TIMEOUT` | `30s` |
 | `notifications.sms.delivery-report.url` | `NOTIFICATIONS_SMS_DELIVERY_REPORT_URL` | empty |
 | `notifications.sms.webhook.token-hashes` / `.mode` | `NOTIFICATIONS_SMS_WEBHOOK_*` | empty / `ENFORCE` |
 | `whatsapp.status.reconcile.max-pages-cap` | `WHATSAPP_STATUS_RECONCILE_MAX_PAGES_CAP` | `400` |
 | `whatsapp.status.ledger.incremental.enabled` | `WHATSAPP_STATUS_LEDGER_INCREMENTAL_ENABLED` | `true` |
 | `whatsapp.status.ledger.sweep-max-per-pass` | `WHATSAPP_STATUS_LEDGER_SWEEP_MAX_PER_PASS` | `200` |
+
+SMTP ignores `notifications.email.send-timeout`. Its sends are bounded by the `mail.smtp.*` session
+timeouts (30 s each), and a send that times out there is recorded as `FAILED_DELIVERY`.
 
 analytics-service settings:
 

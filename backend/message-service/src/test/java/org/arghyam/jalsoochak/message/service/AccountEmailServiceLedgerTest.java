@@ -1,5 +1,6 @@
 package org.arghyam.jalsoochak.message.service;
 
+import org.arghyam.jalsoochak.message.channel.provider.EmailDeliveryUnconfirmedException;
 import org.arghyam.jalsoochak.message.channel.provider.EmailSender;
 import org.arghyam.jalsoochak.message.channel.provider.ProviderAcceptance;
 import org.arghyam.jalsoochak.message.channel.provider.TenantChannelProviders;
@@ -87,6 +88,17 @@ class AccountEmailServiceLedgerTest {
         assertThatThrownBy(() -> service.sendPasswordResetEmail(MP, "user@example.org", "https://r", 30, entry()))
                 .isSameAs(failure);
         verify(ledger).close(eq(REF), argThat((LedgerOutcome o) -> o.status() == DispatchStatus.FAILED_DELIVERY));
+    }
+
+    @Test
+    void aSendThatMayHaveReachedTheProviderIsRecordedAsUnconfirmedAndRethrownUnchanged() {
+        RuntimeException timeout = new EmailDeliveryUnconfirmedException("no answer within PT30S", null);
+        when(sender.send(any())).thenThrow(timeout);
+
+        assertThatThrownBy(() -> service.sendPasswordResetEmail(MP, "user@example.org", "https://r", 30, entry()))
+                .isSameAs(timeout);
+        verify(ledger).close(eq(REF), argThat((LedgerOutcome o) -> o.status() == DispatchStatus.DELIVERY_UNCONFIRMED
+                && "TIMEOUT".equals(o.failureStage())));
     }
 
     @Test

@@ -43,7 +43,9 @@ public interface EmailSender {
      *
      * @param request fully-populated mail request
      * @return the provider's id and word for the accepted message; never a delivery confirmation
-     * @throws RuntimeException if delivery fails for any reason
+     * @throws EmailDeliveryUnconfirmedException if the adapter gave up waiting for the provider's answer,
+     *         so the provider may still deliver the message
+     * @throws RuntimeException if delivery fails for any other reason
      */
     ProviderAcceptance send(MailRequest request);
 

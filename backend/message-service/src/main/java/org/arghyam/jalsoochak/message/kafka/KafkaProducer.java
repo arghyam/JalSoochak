@@ -12,15 +12,8 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class KafkaProducer {
 
-    private static final String TOPIC = "message-service-topic";
-
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final ObjectMapper objectMapper;
-
-    public void sendMessage(String message) {
-        log.info("Publishing message to topic [{}]: {}", TOPIC, message);
-        kafkaTemplate.send(TOPIC, message);
-    }
 
     public void publishJson(String topic, Object event) {
         try {

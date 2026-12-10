@@ -79,17 +79,6 @@ spring:
 
 notification:
   channel:
-    # ── Webhook / Push Notification ─────────────────────────
-    webhook:
-      url: "" # Default webhook endpoint URL
-      secret: "" # Shared secret for request signing
-
-    # ── Email via SendGrid ──────────────────────────────────
-    email:
-      sendgrid-api-key: "" # SendGrid API key
-      from-address: "noreply@example.com"
-      from-name: "Water Management Platform"
-
     # ── Email via SMTP (JavaMailSender) ─────────────────────
     smtp:
       from-address: ${MAIL_FROM_EMAIL:noreply@example.com}
@@ -389,6 +378,9 @@ notifications:
     # Pull status from SendGrid's Email Activity API, a paid add-on on SendGrid's side.
     status-lookup:
       enabled: ${NOTIFICATIONS_EMAIL_STATUS_LOOKUP_ENABLED:false}
+    # How long an account email waits for SendGrid's answer. Past it the send is recorded as
+    # DELIVERY_UNCONFIRMED (SendGrid may still deliver it) and the event goes to the email DLT.
+    send-timeout: ${NOTIFICATIONS_EMAIL_SEND_TIMEOUT:30s}
   # The outbound delivery ledger: one notification_table row per message per recipient (V63).
   # Off until V63 has been applied to this environment's database.
   ledger:

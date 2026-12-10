@@ -17,6 +17,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import java.time.Duration;
+
 /**
  * The system default senders — the ones the platform's own accounts send through.
  *
@@ -53,7 +55,8 @@ public class SystemDefaultProviders {
     @ConditionalOnProperty(name = "notification.mail.provider", havingValue = "sendgrid", matchIfMissing = true)
     public EmailSender systemDefaultSendGridSender(MailProperties mailProperties,
             WebClient.Builder webClientBuilder,
-            @Value("${notifications.email.status-lookup.enabled:false}") boolean statusLookupEnabled) {
+            @Value("${notifications.email.status-lookup.enabled:false}") boolean statusLookupEnabled,
+            @Value("${notifications.email.send-timeout:30s}") Duration sendTimeout) {
         MailProperties.SendGrid sendgrid = mailProperties.sendgrid();
         if (sendgrid == null) {
             throw new IllegalStateException(
@@ -81,13 +84,14 @@ public class SystemDefaultProviders {
                         templates.defaultInvitation(),
                         templates.superUserInvitation(),
                         templates.stateAdminInvitation()));
-        return new SendGridMailSender(settings, webClientBuilder, statusLookupEnabled);
+        return new SendGridMailSender(settings, webClientBuilder, statusLookupEnabled, sendTimeout);
     }
 
-    /** As the bean method, with the delivery-status lookup off. */
+    /** As the bean method, with the delivery-status lookup off and the default send timeout. */
     public EmailSender systemDefaultSendGridSender(MailProperties mailProperties,
             WebClient.Builder webClientBuilder) {
-        return systemDefaultSendGridSender(mailProperties, webClientBuilder, false);
+        return systemDefaultSendGridSender(mailProperties, webClientBuilder, false,
+                SendGridMailSender.DEFAULT_SEND_TIMEOUT);
     }
 
     /**
