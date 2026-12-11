@@ -208,6 +208,12 @@ class DashboardLayoutValidatorTest {
         }
 
         @Test
+        @DisplayName("a fractional version is rejected, not truncated to 1")
+        void fractionalVersion() {
+            assertThat(problemsAfter(doc -> doc.put("version", 1.5))).containsExactly("version: must be 1");
+        }
+
+        @Test
         @DisplayName("every unknown structure property is reported with its path; options are open")
         void unknownProperties() {
             JsonNode doc = read("""
@@ -375,6 +381,23 @@ class DashboardLayoutValidatorTest {
         void columnsOutOfRange(int columns) {
             assertThat(problemsAfter(doc -> at(doc, "/levels/LGD_1/rows/2").put("columns", columns)))
                     .containsExactly("levels.LGD_1.rows[2].columns: must be 1, 2 or 3");
+        }
+
+        @ParameterizedTest
+        @ValueSource(doubles = {1.5, 2.5, 3.5})
+        @DisplayName("fractional columns are rejected, not truncated, and the widget count isn't checked against them")
+        void fractionalColumns(double columns) {
+            assertThat(problemsAfter(doc -> at(doc, "/levels/LGD_1/rows/2").put("columns", columns)))
+                    .containsExactly("levels.LGD_1.rows[2].columns: must be 1, 2 or 3");
+        }
+
+        @Test
+        @DisplayName("a whole number written as a decimal (1.0, 2.0) is accepted")
+        void wholeNumbersAsDecimals() {
+            assertThat(problemsAfter(doc -> {
+                doc.put("version", 1.0);
+                at(doc, "/levels/LGD_1/rows/2").put("columns", 2.0);
+            })).isEmpty();
         }
 
         @Test

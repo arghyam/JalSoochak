@@ -59,7 +59,8 @@ public class DashboardLayoutValidator {
     }
 
     /**
-     * @param raw          the value as sent, to find properties the bound {@code config} silently dropped
+     * @param raw          the value as sent, for what binding silently lost: properties the DTO doesn't
+     *                     declare, and the fraction of a number bound to an integer
      * @param config       the value bound from {@code raw}
      * @param tenantLevels the levels the tenant's location hierarchies have; a level key outside them is
      *                     rejected
@@ -79,14 +80,23 @@ public class DashboardLayoutValidator {
 
         if (config.version() == null) {
             problems.add("version: is required");
-        } else if (config.version() != SUPPORTED_VERSION) {
+        } else if (config.version() != SUPPORTED_VERSION || fractional(raw.path("version"))) {
             problems.add("version: must be " + SUPPORTED_VERSION);
         }
         storedSize(config, problems);
         if (config.levels() != null) {
-            config.levels().forEach((key, layout) -> level(key, layout, tenantLevels, problems));
+            JsonNode rawLevels = raw.path("levels");
+            config.levels().forEach((key, layout) -> level(key, layout, rawLevels.path(key), tenantLevels, problems));
         }
         return problems;
+    }
+
+    /**
+     * Whether {@code value} is a number with a fractional part. Binding truncates one to an integer without a
+     * word ({@code 2.5} to {@code 2}), so the raw value is checked; {@code 2.0} is a whole number.
+     */
+    private static boolean fractional(JsonNode value) {
+        return value.isNumber() && !value.canConvertToExactIntegral();
     }
 
     /** The properties the document has but the DTO does not declare; {@code options} is open and isn't searched. */
@@ -114,8 +124,8 @@ public class DashboardLayoutValidator {
         }
     }
 
-    private static void level(String key, DashboardLevelLayoutDTO layout, Set<DashboardLevel> tenantLevels,
-                              List<String> problems) {
+    private static void level(String key, DashboardLevelLayoutDTO layout, JsonNode rawLayout,
+                              Set<DashboardLevel> tenantLevels, List<String> problems) {
         String path = "levels." + key;
         Optional<DashboardLevel> known = DashboardLevel.fromKey(key);
         if (known.isEmpty()) {
@@ -136,7 +146,7 @@ public class DashboardLayoutValidator {
             problems.add(path + ": " + ONE_OF_USE_DEFAULT_OR_ROWS);
         }
         if (layout.rows() != null) {
-            rows(level, path + ".rows", layout.rows(), problems);
+            rows(level, path + ".rows", layout.rows(), rawLayout.path("rows"), problems);
         }
     }
 
@@ -165,25 +175,27 @@ public class DashboardLayoutValidator {
         return "levels " + levelNumbers.stream().map(String::valueOf).collect(Collectors.joining(", "));
     }
 
-    private static void rows(DashboardLevel level, String path, List<DashboardRowDTO> rows, List<String> problems) {
+    private static void rows(DashboardLevel level, String path, List<DashboardRowDTO> rows, JsonNode rawRows,
+                             List<String> problems) {
         if (rows.isEmpty() || rows.size() > MAX_ROWS) {
             problems.add(path + ": must have 1 to " + MAX_ROWS + " rows, but has " + rows.size()
                     + "; use \"useDefault\": true for the built-in layout");
         }
         Map<DashboardWidgetType, String> placed = new EnumMap<>(DashboardWidgetType.class);
         for (int i = 0; i < rows.size(); i++) {
-            row(level, path + "[" + i + "]", rows.get(i), placed, problems);
+            row(level, path + "[" + i + "]", rows.get(i), rawRows.path(i), placed, problems);
         }
     }
 
-    private static void row(DashboardLevel level, String path, DashboardRowDTO row,
+    private static void row(DashboardLevel level, String path, DashboardRowDTO row, JsonNode rawRow,
                             Map<DashboardWidgetType, String> placed, List<String> problems) {
         if (row == null) {
             problems.add(path + ": must not be null");
             return;
         }
         Integer sentColumns = row.columns();
-        boolean columnsValid = sentColumns != null && sentColumns >= 1 && sentColumns <= MAX_COLUMNS;
+        boolean columnsValid = sentColumns != null && sentColumns >= 1 && sentColumns <= MAX_COLUMNS
+                && !fractional(rawRow.path("columns"));
         int columns = columnsValid ? sentColumns : 0;
         if (sentColumns == null) {
             problems.add(path + ".columns: is required");

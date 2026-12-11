@@ -174,11 +174,17 @@ No built-in layout has an outage widget.
 ## 7. Validation
 
 tenant-service (`DashboardLayoutValidator`) checks the whole document on PUT and answers one 400 listing
-every problem with its path:
+every problem it finds, each with its path:
 
 ```text
 DASHBOARD_LAYOUT has 2 problems: levels.LGD_6: this tenant's LGD hierarchy has no level 6 (it has levels 1-5); levels.LGD_2.rows[0]: KPI_SUMMARY must be alone in a 1-column row
 ```
+
+Two things can hide the rest, so a PUT that fixes everything listed may still answer 400 with new problems:
+
+- A value of the wrong JSON type (`"levels": []`, `"columns": "two"`) fails to bind before the validator
+  runs. The 400 has only that error: `Invalid value for config key DASHBOARD_LAYOUT: ...`.
+- At most 50 unknown properties are listed.
 
 | Rule |
 | --- |
@@ -217,7 +223,8 @@ Writing the key needs `SUPER_USER`, or `STATE_ADMIN` of that tenant. No UI edits
        --data-binary @- "$GATEWAY/api/v1/tenants/$TENANT_ID/config"
    ```
 
-   A 400 lists every problem (§7). Fix them all and PUT again.
+   A 400 lists the problems found (§7). Fix them all and PUT again, until it answers 200: a wrong-type
+   value or more than 50 unknown properties hides the rest.
 3. **Check.** Reload the tenant's public dashboard and walk each
    level you changed, in both tabs if you changed both hierarchies. The browser console has a warning for
    anything that was skipped.
@@ -232,8 +239,9 @@ from a fixed layout: KPI tiles, map, Regularity, Quantity, then an "Outage Reaso
 Rate" row only when the deployment's `config.js` sets **`SHOW_NATIONAL_SUPPLY_OUTAGE_CHARTS: true`**
 (default `false`).
 
-That flag replaces `SHOW_SUPPLY_OUTAGE_CHARTS`, which no longer affects anything: a tenant shows outage
-charts only through its layout. Ops may drop the old key from `config.js`.
+That flag replaces `SHOW_SUPPLY_OUTAGE_CHARTS`, which this release no longer reads: a tenant shows outage
+charts only through its layout. **Keep the old key in `config.js`** until a rollback past this release is
+no longer possible: the previous frontend still reads it, and without it shows no outage charts (§10).
 
 ## 10. Deploy order
 
@@ -248,7 +256,9 @@ charts only through its layout. Ops may drop the old key from `config.js`.
 **Later catalogue changes** (a new widget, option or value): **frontend first, then tenant-service**, so a
 value can't be stored before the renderer knows it.
 
-**Rolling back:** frontend: redeploy the previous image (it reads the old flag; absent means off).
+**Rolling back:** frontend: redeploy the previous image. It reads `SHOW_SUPPLY_OUTAGE_CHARTS`, not the
+new flag, and treats it as off when absent; if the key was dropped from dev's `config.js`, restore it
+(`true`) first.
 Config: PUT `{"version": 1}`. tenant-service: the previous image ignores the stored row.
 
 **Before turning outage charts on in production** (a tenant layout with an outage widget, or the national
@@ -271,7 +281,7 @@ A new level (beyond 6) also needs the frontend's drill-down and `DashboardLevel`
 
 | Symptom | Where to look | Cause and fix |
 | --- | --- | --- |
-| PUT answers 400 | The message | It lists every problem with its path (§7). Fix all of them and PUT again |
+| PUT answers 400 | The message | It lists the problems found, with their paths (§7). Fix all of them and PUT again; the next PUT can show more if a wrong-type value or over 50 unknown properties hid them |
 | 400 `this tenant's LGD hierarchy has no level 6` | | Expected: the tenant has no such level. Remove the entry. A level can be added to a hierarchy only before its location data is seeded |
 | 400 `unknown widget type` for a widget the dashboard has | | tenant-service predates the frontend's catalogue. Deploy tenant-service (§10) |
 | The layout is ignored; the level shows its built-in | Browser console warning; `.data.configs.DASHBOARD_LAYOUT` in the public config | The level isn't listed or says `useDefault`; nothing on it could be drawn (types the frontend doesn't know: deploy the frontend); or the stored value was written around the API (PUT it again) |

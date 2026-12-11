@@ -266,8 +266,10 @@ A GENERIC, **public** tenant config key: per dashboard level (`LGD_1..6`, `DEPAR
 widgets the public dashboard shows, in rows of 1-3 columns, with a few options. Written through
 `PUT /api/v1/tenants/{id}/config`, read anonymously through `GET .../config/public`, drawn by the frontend.
 No row, a level left out, or `{"useDefault": true}` means the frontend's built-in layout; PUT
-`{"version": 1}` to reset. tenant-service's `DashboardLayoutValidator` lists every problem in one 400 and
-accepts a level only if the tenant's `location_config_master_table` has it (no tenant has a level 6 today).
+`{"version": 1}` to reset. tenant-service's `DashboardLayoutValidator` lists every problem it finds in one
+400 (but at most 50 unknown properties, and a wrong-type value fails binding first, alone, so a fixed PUT
+can still show new problems) and accepts a level only if the tenant's `location_config_master_table` has
+it (no tenant has a level 6 today).
 Widget types and options stay strings and JSON in the DTOs, so a stored value an older tenant-service
 doesn't know still binds and never breaks the tenant's public config. The catalogue
 (`enums/dashboardlayout`) has a copy in the frontend: add to the frontend and deploy it first. Shared
