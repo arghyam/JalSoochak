@@ -2,6 +2,7 @@ package org.arghyam.jalsoochak.tenant.dto.internal.reportlayout;
 
 import java.util.List;
 
+import org.arghyam.jalsoochak.tenant.dto.internal.JsonCopies;
 import org.arghyam.jalsoochak.tenant.enums.reportlayout.OfficerColumn;
 import org.arghyam.jalsoochak.tenant.enums.reportlayout.SchemeColumn;
 import org.arghyam.jalsoochak.tenant.enums.reportlayout.SchemeList;
@@ -32,9 +33,9 @@ public sealed interface ReportSectionDTO
     record SummarySection(String title, List<ColumnSpecDTO<SummaryColumn>> columns, List<SummaryRowDTO> rows,
                           List<String> footnotes) implements ReportSectionDTO {
         public SummarySection {
-            columns = Copies.list(columns);
-            rows = Copies.list(rows);
-            footnotes = Copies.list(footnotes);
+            columns = JsonCopies.list(columns);
+            rows = JsonCopies.list(rows);
+            footnotes = JsonCopies.list(footnotes);
         }
     }
 
@@ -47,8 +48,8 @@ public sealed interface ReportSectionDTO
     record SchemeListSection(SchemeList list, String title, List<ColumnSpecDTO<SchemeColumn>> columns,
                              String emptyText, List<String> footnotes) implements ReportSectionDTO {
         public SchemeListSection {
-            columns = Copies.list(columns);
-            footnotes = Copies.list(footnotes);
+            columns = JsonCopies.list(columns);
+            footnotes = JsonCopies.list(footnotes);
         }
     }
 
@@ -62,8 +63,8 @@ public sealed interface ReportSectionDTO
     record OfficerPerformanceSection(String title, List<ColumnSpecDTO<OfficerColumn>> columns,
                                      String emptyText, List<String> footnotes) implements ReportSectionDTO {
         public OfficerPerformanceSection {
-            columns = Copies.list(columns);
-            footnotes = Copies.list(footnotes);
+            columns = JsonCopies.list(columns);
+            footnotes = JsonCopies.list(footnotes);
         }
     }
 }
