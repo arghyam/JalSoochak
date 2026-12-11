@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "levels": {
+    "LGD_1": { "rows": [
+      {"columns": 1, "widgets": [{"type": "KPI_SUMMARY"}]},
+      {"columns": 1, "widgets": [{"type": "MAP_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "REGULARITY_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "QUANTITY_PERFORMANCE"}]},
+      {"columns": 2, "widgets": [{"type": "READING_SUBMISSION_STATUS"}, {"type": "READING_SUBMISSION_RATE"}]}
+    ] },
+    "LGD_2": { "rows": [
+      {"columns": 1, "widgets": [{"type": "KPI_SUMMARY"}]},
+      {"columns": 1, "widgets": [{"type": "MAP_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "REGULARITY_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "QUANTITY_PERFORMANCE"}]},
+      {"columns": 2, "widgets": [{"type": "READING_SUBMISSION_STATUS"}, {"type": "READING_SUBMISSION_RATE"}]},
+      {"columns": 2, "widgets": [{"type": "SCHEME_STATUS"}, {"type": "SCHEME_PERFORMANCE_TABLE"}]}
+    ] },
+    "LGD_3": { "rows": [
+      {"columns": 1, "widgets": [{"type": "KPI_SUMMARY"}]},
+      {"columns": 1, "widgets": [{"type": "MAP_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "REGULARITY_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "QUANTITY_PERFORMANCE"}]},
+      {"columns": 2, "widgets": [{"type": "SCHEME_STATUS"}, {"type": "SCHEME_PERFORMANCE_TABLE"}]},
+      {"columns": 2, "widgets": [{"type": "READING_SUBMISSION_STATUS"}, {"type": "READING_SUBMISSION_RATE"}]}
+    ] },
+    "LGD_4": { "rows": [
+      {"columns": 1, "widgets": [{"type": "KPI_SUMMARY"}]},
+      {"columns": 1, "widgets": [{"type": "MAP_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "REGULARITY_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "QUANTITY_PERFORMANCE"}]},
+      {"columns": 2, "widgets": [{"type": "SCHEME_STATUS"}, {"type": "SCHEME_PERFORMANCE_TABLE"}]},
+      {"columns": 2, "widgets": [{"type": "READING_SUBMISSION_STATUS"}, {"type": "READING_SUBMISSION_RATE"}]}
+    ] },
+    "LGD_5": { "rows": [
+      {"columns": 1, "widgets": [{"type": "KPI_SUMMARY"}]},
+      {"columns": 1, "widgets": [{"type": "REGULARITY_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "QUANTITY_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "READING_SUBMISSION_STATUS"}]},
+      {"columns": 1, "widgets": [{"type": "READING_COMPLIANCE"}]}
+    ] },
+    "DEPARTMENT_1": { "rows": [
+      {"columns": 1, "widgets": [{"type": "KPI_SUMMARY"}]},
+      {"columns": 1, "widgets": [{"type": "MAP_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "REGULARITY_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "QUANTITY_PERFORMANCE"}]},
+      {"columns": 2, "widgets": [{"type": "READING_SUBMISSION_STATUS"}, {"type": "READING_SUBMISSION_RATE"}]}
+    ] },
+    "DEPARTMENT_2": { "rows": [
+      {"columns": 1, "widgets": [{"type": "KPI_SUMMARY"}]},
+      {"columns": 1, "widgets": [{"type": "MAP_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "REGULARITY_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "QUANTITY_PERFORMANCE"}]},
+      {"columns": 2, "widgets": [{"type": "READING_SUBMISSION_STATUS"}, {"type": "READING_SUBMISSION_RATE"}]},
+      {"columns": 2, "widgets": [{"type": "SCHEME_STATUS"}, {"type": "SCHEME_PERFORMANCE_TABLE"}]}
+    ] },
+    "DEPARTMENT_3": { "rows": [
+      {"columns": 1, "widgets": [{"type": "KPI_SUMMARY"}]},
+      {"columns": 1, "widgets": [{"type": "MAP_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "REGULARITY_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "QUANTITY_PERFORMANCE"}]},
+      {"columns": 2, "widgets": [{"type": "SCHEME_STATUS"}, {"type": "SCHEME_PERFORMANCE_TABLE"}]},
+      {"columns": 2, "widgets": [{"type": "READING_SUBMISSION_STATUS"}, {"type": "READING_SUBMISSION_RATE"}]}
+    ] },
+    "DEPARTMENT_4": { "rows": [
+      {"columns": 1, "widgets": [{"type": "KPI_SUMMARY"}]},
+      {"columns": 1, "widgets": [{"type": "MAP_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "REGULARITY_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "QUANTITY_PERFORMANCE"}]},
+      {"columns": 2, "widgets": [{"type": "SCHEME_STATUS"}, {"type": "SCHEME_PERFORMANCE_TABLE"}]},
+      {"columns": 2, "widgets": [{"type": "READING_SUBMISSION_STATUS"}, {"type": "READING_SUBMISSION_RATE"}]}
+    ] },
+    "DEPARTMENT_5": { "rows": [
+      {"columns": 1, "widgets": [{"type": "KPI_SUMMARY"}]},
+      {"columns": 1, "widgets": [{"type": "REGULARITY_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "QUANTITY_PERFORMANCE"}]},
+      {"columns": 1, "widgets": [{"type": "READING_SUBMISSION_STATUS"}]},
+      {"columns": 1, "widgets": [{"type": "READING_COMPLIANCE"}]}
+    ] }
+  }
+}
