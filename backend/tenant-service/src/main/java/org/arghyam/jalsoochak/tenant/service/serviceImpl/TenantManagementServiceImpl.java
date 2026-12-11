@@ -27,6 +27,7 @@ import org.arghyam.jalsoochak.tenant.dto.internal.ChannelListConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.ConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.ConfigValueDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.DailyReportTimingConfigDTO;
+import org.arghyam.jalsoochak.tenant.dto.internal.DashboardLayoutConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.ElmFormulaConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.EscalationRulesConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.IncludedWorkStatusesConfigDTO;
@@ -61,6 +62,7 @@ import org.arghyam.jalsoochak.tenant.enums.RegionTypeEnum;
 import org.arghyam.jalsoochak.tenant.enums.TenantConfigKeyEnum;
 import org.arghyam.jalsoochak.tenant.enums.TenantConfigKeyEnum.ConfigType;
 import org.arghyam.jalsoochak.tenant.enums.TenantStatusEnum;
+import org.arghyam.jalsoochak.tenant.enums.dashboardlayout.DashboardLevel;
 import org.arghyam.jalsoochak.tenant.event.TenantCreatedEvent;
 import org.arghyam.jalsoochak.tenant.event.TenantDeactivatedEvent;
 import org.arghyam.jalsoochak.tenant.event.TenantConfigUpdatedEvent;
@@ -82,6 +84,7 @@ import org.arghyam.jalsoochak.tenant.service.TenantManagementService;
 import org.arghyam.jalsoochak.tenant.storage.ObjectStorageService;
 import org.arghyam.jalsoochak.tenant.util.SecurityUtils;
 import org.arghyam.jalsoochak.tenant.util.TenantConstants;
+import org.arghyam.jalsoochak.tenant.validation.DashboardLayoutValidator;
 import org.arghyam.jalsoochak.tenant.validation.SituationReportLayoutValidator;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -112,6 +115,7 @@ public class TenantManagementServiceImpl implements TenantManagementService {
     private final SystemManagementService systemManagementService;
     private final ApiKeyService apiKeyService;
     private final SituationReportLayoutValidator situationReportLayoutValidator;
+    private final DashboardLayoutValidator dashboardLayoutValidator;
 
     // TODO: Re-enable "image/svg+xml" only after implementing SVG sanitization and
     // serving from an isolated origin.
@@ -435,6 +439,16 @@ public class TenantManagementServiceImpl implements TenantManagementService {
                     throw new InvalidConfigValueException("SITUATION_REPORT_LAYOUT must not be null");
                 }
                 situationReportLayoutValidator.validate(entry.getValue(), (SituationReportLayoutConfigDTO) dto);
+            }
+
+            if (key == TenantConfigKeyEnum.DASHBOARD_LAYOUT) {
+                // The raw value too, as for SITUATION_REPORT_LAYOUT; and the tenant's levels, since a level
+                // key is accepted only for a level its hierarchy has.
+                if (dto == null) {
+                    throw new InvalidConfigValueException("DASHBOARD_LAYOUT must not be null");
+                }
+                dashboardLayoutValidator.validate(entry.getValue(), (DashboardLayoutConfigDTO) dto,
+                        dashboardLevels("tenant_" + tenant.getStateCode().toLowerCase()));
             }
 
             if (key.getType() == ConfigType.GENERIC) {
@@ -1075,6 +1089,25 @@ public class TenantManagementServiceImpl implements TenantManagementService {
                 falseParent = level;
             }
         }
+    }
+
+    /**
+     * The dashboard levels the tenant's LGD and departmental hierarchies have. A hierarchy level deeper than
+     * the dashboard's deepest has no dashboard level, so it is left out.
+     */
+    private Set<DashboardLevel> dashboardLevels(String schemaName) {
+        Set<DashboardLevel> levels = EnumSet.noneOf(DashboardLevel.class);
+        for (RegionTypeEnum regionType : RegionTypeEnum.values()) {
+            LocationConfigDTO hierarchy = tenantSchemaRepository.getLocationHierarchy(schemaName, regionType);
+            if (hierarchy == null || hierarchy.getLocationHierarchy() == null) {
+                continue;
+            }
+            hierarchy.getLocationHierarchy().stream()
+                    .map(LocationLevelConfigDTO::getLevel)
+                    .filter(Objects::nonNull)
+                    .forEach(level -> DashboardLevel.of(regionType, level).ifPresent(levels::add));
+        }
+        return levels;
     }
 
     private void validateMapLgdLevelCascade(Integer tenantId, String stateCode, Map<TenantConfigKeyEnum, JsonNode> configs) {

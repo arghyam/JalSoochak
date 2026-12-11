@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 
+import org.arghyam.jalsoochak.tenant.dto.internal.DashboardLayoutConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.ElmFormulaConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.ManualReadingMaxValueConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.EmailProviderConfigDTO;
@@ -46,7 +47,8 @@ class TenantConfigKeyEnumTest {
                     TenantConfigKeyEnum.DISPLAY_DEPARTMENT_MAP_LEVEL_3,
                     TenantConfigKeyEnum.DISPLAY_DEPARTMENT_MAP_LEVEL_4,
                     TenantConfigKeyEnum.DISPLAY_DEPARTMENT_MAP_LEVEL_5,
-                    TenantConfigKeyEnum.DISPLAY_DEPARTMENT_MAP_LEVEL_6
+                    TenantConfigKeyEnum.DISPLAY_DEPARTMENT_MAP_LEVEL_6,
+                    TenantConfigKeyEnum.DASHBOARD_LAYOUT
             );
         }
 
@@ -177,6 +179,20 @@ class TenantConfigKeyEnumTest {
             // Optional: without it a tenant gets today's reports, so existing tenants stay CONFIGURED.
             assertThat(key.isMandatory()).isFalse();
             // Written through the generic endpoint, which the API-only rollout relies on.
+            assertThat(key.isManagedValue()).isFalse();
+        }
+
+        @Test
+        @DisplayName("DASHBOARD_LAYOUT is generic, public, optional and writable through PUT /config")
+        void dashboardLayout_hasExpectedFlags() {
+            TenantConfigKeyEnum key = TenantConfigKeyEnum.DASHBOARD_LAYOUT;
+
+            assertThat(key.getType()).isEqualTo(TenantConfigKeyEnum.ConfigType.GENERIC);
+            assertThat(key.getDtoClass()).isEqualTo(DashboardLayoutConfigDTO.class);
+            // Public: the anonymous dashboard reads it through GET /config/public.
+            assertThat(key.isPublic()).isTrue();
+            // Optional: without it a tenant gets the built-in layouts, so existing tenants stay CONFIGURED.
+            assertThat(key.isMandatory()).isFalse();
             assertThat(key.isManagedValue()).isFalse();
         }
 

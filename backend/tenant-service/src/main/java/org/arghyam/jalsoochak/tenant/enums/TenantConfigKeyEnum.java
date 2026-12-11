@@ -2,6 +2,7 @@ package org.arghyam.jalsoochak.tenant.enums;
 
 import org.arghyam.jalsoochak.tenant.dto.internal.ChannelListConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.ConfigValueDTO;
+import org.arghyam.jalsoochak.tenant.dto.internal.DashboardLayoutConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.DateFormatConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.ElmFormulaConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.ManualReadingMaxValueConfigDTO;
@@ -344,7 +345,21 @@ public enum TenantConfigKeyEnum implements ConfigKey {
      * Optional: a tenant without it, or without a {@code daily}/{@code weekly} block, gets today's
      * reports (env recipient roles, built-in layouts). PUT {@code {"version": 1}} to return to that.
      */
-    SITUATION_REPORT_LAYOUT(ConfigType.GENERIC, SituationReportLayoutConfigDTO.class, false, false, false);
+    SITUATION_REPORT_LAYOUT(ConfigType.GENERIC, SituationReportLayoutConfigDTO.class, false, false, false),
+
+    /**
+     * Which widgets the public dashboard shows at each LGD and departmental level, in what order and in
+     * which rows. Format: {@code { version: 1, levels: { LGD_1: { rows: [...] }, LGD_2: { useDefault: true } } }};
+     * see {@link DashboardLayoutConfigDTO}.
+     * <p>
+     * Public: the anonymous dashboard reads it through {@code GET .../config/public} and draws each level
+     * from it. Validated on write by {@code DashboardLayoutValidator}, which lists every problem at once and
+     * accepts a level only if the tenant's location hierarchy of that type has it.
+     * <p>
+     * Optional: a tenant without it, or a level left out of it, gets the frontend's built-in layout. PUT
+     * {@code {"version": 1}} to return to that.
+     */
+    DASHBOARD_LAYOUT(ConfigType.GENERIC, DashboardLayoutConfigDTO.class, true, false, false);
 
     private final ConfigType type;
     private final Class<? extends ConfigValueDTO> dtoClass;

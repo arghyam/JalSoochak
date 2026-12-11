@@ -16,6 +16,7 @@ import org.arghyam.jalsoochak.tenant.repository.TenantCommonRepository;
 import org.arghyam.jalsoochak.tenant.repository.TenantSchemaRepository;
 import org.arghyam.jalsoochak.tenant.service.serviceImpl.TenantManagementServiceImpl;
 import org.arghyam.jalsoochak.tenant.storage.ObjectStorageService;
+import org.arghyam.jalsoochak.tenant.validation.DashboardLayoutValidator;
 import org.arghyam.jalsoochak.tenant.validation.SituationReportLayoutValidator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,6 +60,7 @@ class MapDisplayConfigValidationTest {
     @Mock private SystemManagementService systemManagementService;
     @Mock private ApiKeyService apiKeyService;
     @Mock private SituationReportLayoutValidator situationReportLayoutValidator;
+    @Mock private DashboardLayoutValidator dashboardLayoutValidator;
 
     private TenantManagementServiceImpl service;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -73,7 +75,7 @@ class MapDisplayConfigValidationTest {
                 tenantCommonRepository, tenantSchemaRepository, objectMapper,
                 appProperties, tenantDefaults, eventPublisher,
                 objectStorageService, systemManagementService, apiKeyService,
-                situationReportLayoutValidator);
+                situationReportLayoutValidator, dashboardLayoutValidator);
 
         // Provide a valid authenticated context so resolveCurrentUserId() doesn't throw
         Jwt jwt = Jwt.withTokenValue("token")
