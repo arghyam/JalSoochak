@@ -9,9 +9,9 @@ frontend public dashboard (built-in layouts, the renderer). analytics-service is
 **For:** whoever sets up or changes a tenant's dashboard, and whoever investigates a dashboard that doesn't
 look as configured.
 
-**Status:** tenant-service accepts, validates and serves the key. The dashboard draws it from the frontend
-release that adds the layout renderer; until then a stored layout is returned by the public config and
-ignored.
+**Status:** tenant-service accepts, validates and serves the key, and the frontend draws it at every LGD
+and departmental level, including a sixth level where the tenant's hierarchy has one. A frontend from
+before this feature ignores a stored layout (§10).
 
 A tenant with no config sees today's dashboard with the supply-outage charts off, which is what every
 deployment except dev shows today (§10 keeps dev as it is). Nothing has to be written for an existing
@@ -252,6 +252,10 @@ no longer possible: the previous frontend still reads it, and without it shows n
    [with-outage-charts-layout.json](../backend/tenant-service/src/test/resources/dashboard-layouts/with-outage-charts-layout.json)
    for each dev tenant, and set `SHOW_NATIONAL_SUPPLY_OUTAGE_CHARTS: true` in dev's `config.js`.
 3. Deploy the frontend. Dev looks as before; no other deployment needs a change.
+4. **Level 6 check (dev):** create a test tenant whose LGD and departmental hierarchies have six levels (a
+   hierarchy's structure can change only before its location data is seeded), seed a few level-6
+   locations and schemes, and drill to level 6 in both tabs. Where GA4 is on, register `habitation_name`
+   as a custom dimension if it should be reportable.
 
 **Later catalogue changes** (a new widget, option or value): **frontend first, then tenant-service**, so a
 value can't be stored before the renderer knows it.
