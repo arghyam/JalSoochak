@@ -20,6 +20,7 @@ import org.arghyam.jalsoochak.tenant.repository.TenantSchemaRepository;
 import org.arghyam.jalsoochak.tenant.service.SystemManagementService;
 import org.arghyam.jalsoochak.tenant.storage.ObjectStorageService;
 import org.arghyam.jalsoochak.tenant.util.SecurityUtils;
+import org.arghyam.jalsoochak.tenant.validation.DashboardLayoutValidator;
 import org.arghyam.jalsoochak.tenant.validation.SituationReportLayoutValidator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -73,6 +74,9 @@ public class TenantManagementServiceSingleTenantModeTest {
     @Mock
     private SituationReportLayoutValidator situationReportLayoutValidator;
 
+    @Mock
+    private DashboardLayoutValidator dashboardLayoutValidator;
+
     private TenantManagementServiceImpl tenantManagementService;
     private MockedStatic<SecurityUtils> mockedSecurityUtils;
 
@@ -89,7 +93,8 @@ public class TenantManagementServiceSingleTenantModeTest {
                 objectStorageService,
                 systemManagementService,
                 apiKeyService,
-                situationReportLayoutValidator);
+                situationReportLayoutValidator,
+                dashboardLayoutValidator);
     }
 
     @AfterEach

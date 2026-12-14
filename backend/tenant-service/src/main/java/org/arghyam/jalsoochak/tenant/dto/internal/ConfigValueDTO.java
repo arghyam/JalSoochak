@@ -27,5 +27,6 @@ public sealed interface ConfigValueDTO permits
         SmsProviderConfigDTO,
         MessagingAllowedHostsConfigDTO,
         ManualReadingMaxValueConfigDTO,
-        SituationReportLayoutConfigDTO {
+        SituationReportLayoutConfigDTO,
+        DashboardLayoutConfigDTO {
 }

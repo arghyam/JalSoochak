@@ -36,6 +36,7 @@ import org.arghyam.jalsoochak.tenant.config.properties.TenantDefaultsProperties;
 import org.arghyam.jalsoochak.tenant.dto.common.PageResponseDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.ConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.ConfigValueDTO;
+import org.arghyam.jalsoochak.tenant.dto.internal.DashboardLayoutConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.ElmFormulaConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.ManualReadingMaxValueConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.LanguageConfigDTO;
@@ -82,6 +83,7 @@ import org.arghyam.jalsoochak.tenant.service.SystemManagementService;
 import org.arghyam.jalsoochak.tenant.storage.ObjectStorageService;
 import org.arghyam.jalsoochak.tenant.util.SecurityUtils;
 import org.arghyam.jalsoochak.tenant.util.TenantConstants;
+import org.arghyam.jalsoochak.tenant.validation.DashboardLayoutValidator;
 import org.arghyam.jalsoochak.tenant.validation.SituationReportLayoutValidator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -167,7 +169,8 @@ class TenantManagementServiceImplTest {
             objectStorageService,
             systemManagementService,
             apiKeyService,
-            new SituationReportLayoutValidator(objectMapper)
+            new SituationReportLayoutValidator(objectMapper),
+            new DashboardLayoutValidator(objectMapper)
         );
     }
 
@@ -1308,6 +1311,110 @@ class TenantManagementServiceImplTest {
                     () -> tenantManagementService.setTenantConfigs(tenantId, request(configs)));
             verify(tenantCommonRepository, never()).upsertConfig(anyInt(), anyString(), anyString(), anyInt());
             verify(eventPublisher, never()).publishEvent(any());
+        }
+
+        @Test
+        @DisplayName("DASHBOARD_LAYOUT stores a valid layout as sent, without nulls, and publishes the update")
+        void testSetTenantConfigs_dashboardLayout_storesValidLayout() throws Exception {
+            Integer tenantId = 1;
+            String value = "{\"version\":1,\"levels\":{\"DEPARTMENT_3\":{\"useDefault\":true},"
+                    + "\"LGD_1\":{\"rows\":[{\"columns\":1,\"widgets\":[{\"type\":\"KPI_SUMMARY\","
+                    + "\"options\":{\"kpis\":[\"REGULARITY\",\"QUANTITY_LPCD\"]}}]}]}}}";
+            Map<TenantConfigKeyEnum, JsonNode> configs = new HashMap<>();
+            configs.put(TenantConfigKeyEnum.DASHBOARD_LAYOUT, objectMapper.readTree(value));
+            stubConfigWriter(tenantId);
+            stubHierarchy(RegionTypeEnum.LGD, 1, 2, 3, 4, 5);
+            stubHierarchy(RegionTypeEnum.DEPARTMENT, 1, 2, 3, 4, 5);
+            ArgumentCaptor<String> serialized = ArgumentCaptor.forClass(String.class);
+            when(tenantCommonRepository.upsertConfig(eq(tenantId),
+                    eq(TenantConfigKeyEnum.DASHBOARD_LAYOUT.name()), serialized.capture(), eq(100)))
+                    .thenAnswer(inv -> Optional.of(ConfigDTO.builder()
+                            .configKey(TenantConfigKeyEnum.DASHBOARD_LAYOUT.name())
+                            .configValue(inv.getArgument(2))
+                            .build()));
+
+            TenantConfigResponseDTO result = tenantManagementService.setTenantConfigs(tenantId, request(configs));
+
+            // Re-serialised from the DTO: no "rows": null beside useDefault, DEPARTMENT_3 still first.
+            assertEquals(value, serialized.getValue());
+            assertInstanceOf(DashboardLayoutConfigDTO.class,
+                    result.getConfigs().get(TenantConfigKeyEnum.DASHBOARD_LAYOUT));
+            ArgumentCaptor<Object> event = ArgumentCaptor.forClass(Object.class);
+            verify(eventPublisher).publishEvent(event.capture());
+            assertTrue(((TenantConfigUpdatedEvent) event.getValue()).getConfigKeys()
+                    .contains(TenantConfigKeyEnum.DASHBOARD_LAYOUT.name()));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {
+                "null",
+                "{}",
+                "{\"version\":2}",
+                "{\"version\":1,\"levels\":{\"NATIONAL\":{\"useDefault\":true}}}",
+                "{\"version\":1,\"levels\":{\"LGD_6\":{\"useDefault\":true}}}",
+                "{\"version\":1,\"levels\":{\"LGD_1\":{\"rows\":[{\"columns\":1,"
+                        + "\"widgets\":[{\"type\":\"NO_SUCH\"}]}]}}}"})
+        @DisplayName("DASHBOARD_LAYOUT rejects a null, unversioned or invalid layout before it reaches the database")
+        void testSetTenantConfigs_dashboardLayout_rejectsInvalidLayout(String value) throws Exception {
+            Integer tenantId = 1;
+            Map<TenantConfigKeyEnum, JsonNode> configs = new HashMap<>();
+            configs.put(TenantConfigKeyEnum.DASHBOARD_LAYOUT, objectMapper.readTree(value));
+            stubConfigWriter(tenantId);
+            stubHierarchy(RegionTypeEnum.LGD, 1, 2, 3, 4, 5);
+            stubHierarchy(RegionTypeEnum.DEPARTMENT, 1, 2, 3, 4, 5);
+
+            assertThrows(InvalidConfigValueException.class,
+                    () -> tenantManagementService.setTenantConfigs(tenantId, request(configs)));
+            verify(tenantCommonRepository, never()).upsertConfig(anyInt(), anyString(), anyString(), anyInt());
+            verify(eventPublisher, never()).publishEvent(any());
+        }
+
+        @Test
+        @DisplayName("DASHBOARD_LAYOUT accepts a level only when the tenant's hierarchy of that type has it")
+        void testSetTenantConfigs_dashboardLayout_levelsComeFromTheTenantHierarchy() throws Exception {
+            Integer tenantId = 1;
+            stubConfigWriter(tenantId);
+            // A seventh LGD level has no dashboard level; it is ignored, not an error.
+            stubHierarchy(RegionTypeEnum.LGD, 1, 2, 3, 4, 5, 6, 7);
+            stubHierarchy(RegionTypeEnum.DEPARTMENT, 1, 2, 3, 4, 5);
+            when(tenantCommonRepository.upsertConfig(eq(tenantId),
+                    eq(TenantConfigKeyEnum.DASHBOARD_LAYOUT.name()), anyString(), eq(100)))
+                    .thenAnswer(inv -> Optional.of(ConfigDTO.builder()
+                            .configKey(TenantConfigKeyEnum.DASHBOARD_LAYOUT.name())
+                            .configValue(inv.getArgument(2))
+                            .build()));
+
+            Map<TenantConfigKeyEnum, JsonNode> lgdSix = new HashMap<>();
+            lgdSix.put(TenantConfigKeyEnum.DASHBOARD_LAYOUT,
+                    objectMapper.readTree("{\"version\":1,\"levels\":{\"LGD_6\":{\"useDefault\":true}}}"));
+            tenantManagementService.setTenantConfigs(tenantId, request(lgdSix));
+
+            Map<TenantConfigKeyEnum, JsonNode> departmentSix = new HashMap<>();
+            departmentSix.put(TenantConfigKeyEnum.DASHBOARD_LAYOUT,
+                    objectMapper.readTree("{\"version\":1,\"levels\":{\"DEPARTMENT_6\":{\"useDefault\":true}}}"));
+            InvalidConfigValueException rejected = assertThrows(InvalidConfigValueException.class,
+                    () -> tenantManagementService.setTenantConfigs(tenantId, request(departmentSix)));
+
+            assertTrue(rejected.getMessage().contains(
+                    "levels.DEPARTMENT_6: this tenant's DEPARTMENT hierarchy has no level 6 (it has levels 1-5)"),
+                    rejected.getMessage());
+            verify(tenantCommonRepository).upsertConfig(anyInt(), anyString(), anyString(), anyInt());
+        }
+
+        private void stubConfigWriter(Integer tenantId) {
+            TenantResponseDTO tenant = TenantResponseDTO.builder().id(tenantId).stateCode("TN")
+                    .status(TenantStatusEnum.ACTIVE.name()).build();
+            when(tenantCommonRepository.findById(tenantId)).thenReturn(Optional.of(tenant));
+            when(SecurityUtils.getCurrentUserUuid()).thenReturn("user-uuid");
+            when(tenantCommonRepository.findUserIdByUuid("user-uuid")).thenReturn(Optional.of(100));
+        }
+
+        private void stubHierarchy(RegionTypeEnum type, int... levels) {
+            List<LocationLevelConfigDTO> hierarchy = Arrays.stream(levels)
+                    .mapToObj(level -> LocationLevelConfigDTO.builder().level(level).build())
+                    .toList();
+            when(tenantSchemaRepository.getLocationHierarchy("tenant_tn", type))
+                    .thenReturn(LocationConfigDTO.builder().locationHierarchy(hierarchy).build());
         }
 
         @Test
