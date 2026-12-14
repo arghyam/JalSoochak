@@ -9,9 +9,10 @@ frontend public dashboard (built-in layouts, the renderer). analytics-service is
 **For:** whoever sets up or changes a tenant's dashboard, and whoever investigates a dashboard that doesn't
 look as configured.
 
-**Status:** tenant-service accepts, validates and serves the key, and the frontend draws it at every LGD
-and departmental level, including a sixth level where the tenant's hierarchy has one. A frontend from
-before this feature ignores a stored layout (§10).
+**Status:** tenant-service accepts, validates and serves the key. Layouts render only once the frontend
+release that adds this feature is deployed (§10 step 3). That release draws them at every LGD and
+departmental level, including a sixth level where the tenant's hierarchy has one. Until then, the deployed
+frontend ignores a stored layout.
 
 A tenant with no config sees today's dashboard with the supply-outage charts off, which is what every
 deployment except dev shows today (§10 keeps dev as it is). Nothing has to be written for an existing
