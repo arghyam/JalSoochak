@@ -79,6 +79,19 @@ class ReadingsAsyncServiceTest {
     }
 
     @Test
+    void resumesTheFlowTheRequestNamedWhenItCarriesAResumeFlowId() {
+        CreateReadingResponse processed = CreateReadingResponse.builder().success(true).message("ok").build();
+        when(imageWorkflowService.processImage(any())).thenReturn(processed);
+        MeterImageWebhookRequest request = request();
+        request.setResumeFlowId("44093");
+
+        service().enqueueProcessAndResume(request, JOB_ID);
+
+        verify(conversationResumeGateway).resumeReadingsFlow(CONTACT, JOB_ID, processed, "44093");
+        verify(conversationResumeGateway, org.mockito.Mockito.never()).resumeReadingsFlow(CONTACT, JOB_ID, processed);
+    }
+
+    @Test
     void resumesTheFlowWithARejectionWhenProcessingThrows() {
         when(imageWorkflowService.processImage(any())).thenThrow(new IllegalStateException("model down"));
 

@@ -101,6 +101,25 @@ public class GlificConversationResumeGateway implements ConversationResumeGatewa
 
     @Override
     public void resumeReadingsFlow(String contactId, String jobId, CreateReadingResponse result) {
+        resumeReadingsFlow(contactId, jobId, result, null);
+    }
+
+    /**
+     * Resumes {@code requestedFlowId} when the request named one (digits only), else the configured
+     * flow. The request comes from an authenticated flow webhook, so the flow names itself.
+     */
+    @Override
+    public void resumeReadingsFlow(String contactId, String jobId, CreateReadingResponse result,
+                                   String requestedFlowId) {
+        String flowId = this.flowId;
+        if (requestedFlowId != null && !requestedFlowId.isBlank()) {
+            String requested = requestedFlowId.trim();
+            if (requested.length() <= 18 && requested.chars().allMatch(Character::isDigit)) {
+                flowId = requested;
+            } else {
+                log.warn("Ignoring invalid resumeFlowId; resuming the configured flow (jobId={})", jobId);
+            }
+        }
         if (!resumeEnabled) {
             log.debug("Glific flow resume is disabled; skipping (jobId={})", jobId);
             return;
@@ -139,10 +158,11 @@ public class GlificConversationResumeGateway implements ConversationResumeGatewa
             }
 
             String resolvedContactId = glificContactId;
+            String resumedFlowId = flowId;
             log.info("Calling Glific resumeContactFlow (flowId={}, phone={}, providerContactId={}, jobId={})",
                     flowId, maskedContact, resolvedContactId, jobId);
             Map<String, Object> responseBody = withAccessToken(session,
-                    token -> executeResumeMutation(token, resolvedContactId, jobId, result));
+                    token -> executeResumeMutation(token, resumedFlowId, resolvedContactId, jobId, result));
             if (responseBody == null) {
                 log.warn("Glific resume response body was empty (jobId={})", jobId);
                 return;
@@ -271,6 +291,7 @@ public class GlificConversationResumeGateway implements ConversationResumeGatewa
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> executeResumeMutation(String accessToken,
+                                                      String flowId,
                                                       String glificContactId,
                                                       String jobId,
                                                       CreateReadingResponse result) {

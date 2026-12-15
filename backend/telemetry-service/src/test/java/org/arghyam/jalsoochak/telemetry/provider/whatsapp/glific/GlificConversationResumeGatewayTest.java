@@ -371,6 +371,33 @@ class GlificConversationResumeGatewayTest {
         }
 
         @Test
+        void resumesTheFlowTheRequestNamedInsteadOfTheConfiguredOne() {
+            stubResumeMutation(Map.of("data", Map.of("resumeContactFlow", Map.of("success", true))));
+
+            service.resumeReadingsFlow(CONTACT, JOB_ID, result(), " 44093 ");
+
+            assertThat(variablesOf(capturedGraphQlRequest("resumeContactFlow"))).containsEntry("flowId", "44093");
+        }
+
+        @Test
+        void keepsTheConfiguredFlowWhenTheRequestedIdIsNotNumeric() {
+            stubResumeMutation(Map.of("data", Map.of("resumeContactFlow", Map.of("success", true))));
+
+            service.resumeReadingsFlow(CONTACT, JOB_ID, result(), "44093; drop");
+
+            assertThat(variablesOf(capturedGraphQlRequest("resumeContactFlow"))).containsEntry("flowId", "37172");
+        }
+
+        @Test
+        void keepsTheConfiguredFlowWhenNoFlowIsRequested() {
+            stubResumeMutation(Map.of("data", Map.of("resumeContactFlow", Map.of("success", true))));
+
+            service.resumeReadingsFlow(CONTACT, JOB_ID, result(), "  ");
+
+            assertThat(variablesOf(capturedGraphQlRequest("resumeContactFlow"))).containsEntry("flowId", "37172");
+        }
+
+        @Test
         void sendsTheProcessingResultAsAJsonEncodedPayload() throws JsonProcessingException {
             stubResumeMutation(Map.of("data", Map.of("resumeContactFlow", Map.of("success", true))));
 

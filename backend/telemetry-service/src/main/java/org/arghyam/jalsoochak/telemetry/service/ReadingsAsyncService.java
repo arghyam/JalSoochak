@@ -114,7 +114,12 @@ public class ReadingsAsyncService {
 
         attachClosingMessage(contactId, result);
         waitForResumeFloor(acceptedAtNanos, jobId);
-        conversationResumeGateway.resumeReadingsFlow(contactId, jobId, result);
+        String resumeFlowId = request != null ? request.getResumeFlowId() : null;
+        if (resumeFlowId == null || resumeFlowId.isBlank()) {
+            conversationResumeGateway.resumeReadingsFlow(contactId, jobId, result);
+        } else {
+            conversationResumeGateway.resumeReadingsFlow(contactId, jobId, result, resumeFlowId.trim());
+        }
     }
 
     /** The closing line for a recorded reading, so the flow can end without a /closing call. */
