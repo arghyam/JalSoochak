@@ -145,7 +145,7 @@ class BfmReadingServiceReadingBelowPreviousTest {
     }
 
     @Test
-    @DisplayName("an API submission below the previous reading is refused without disclosing the previous reading")
+    @DisplayName("an API submission below the previous reading is refused without disclosing either value")
     void apiSubmission_rejected_disclosesNoPreviousReading() {
         when(readingBelowPreviousGuard.check(any())).thenReturn(Optional.of(REJECTION));
 
@@ -157,6 +157,7 @@ class BfmReadingServiceReadingBelowPreviousTest {
         assertThat(response.getErrorCode()).isEqualTo(TelemetryErrorCode.READING_BELOW_PREVIOUS);
         assertThat(response.getMessage()).isEqualTo("Reading cannot be less than previous confirmed reading.");
         assertThat(response.getLastConfirmedReading()).isNull();
+        assertThat(response.getMeterReading()).isNull();
         verifyNothingStored();
     }
 
@@ -170,6 +171,7 @@ class BfmReadingServiceReadingBelowPreviousTest {
 
         assertThat(response.getMessage()).isEqualTo("Reading cannot be less than previous confirmed reading.");
         assertThat(response.getLastConfirmedReading()).isNull();
+        assertThat(response.getMeterReading()).isNull();
     }
 
     @Test

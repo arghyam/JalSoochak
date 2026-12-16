@@ -740,8 +740,8 @@ public class BfmReadingService {
 
     /**
      * READING-BELOW-PREVIOUS: an operator on WhatsApp is told both values. Any other caller gets
-     * neither, in the message or in {@code lastConfirmedReading}: an API key could otherwise read any
-     * scheme's last reading by submitting a tiny number.
+     * neither, in the message, {@code meterReading} or {@code lastConfirmedReading}: an API key could
+     * otherwise read any scheme's last reading by submitting a tiny number.
      */
     private static CreateReadingResponse readingBelowPrevious(ReadingBelowPreviousGuard.Rejection rejection,
                                                               boolean toOperator,
@@ -755,7 +755,7 @@ public class BfmReadingService {
                 .success(false)
                 .message(message)
                 .correlationId(correlationId)
-                .meterReading(rejection.submitted())
+                .meterReading(toOperator ? rejection.submitted() : null)
                 .qualityConfidence(confidence)
                 .qualityStatus("REJECTED")
                 .errorCode(TelemetryErrorCode.READING_BELOW_PREVIOUS)

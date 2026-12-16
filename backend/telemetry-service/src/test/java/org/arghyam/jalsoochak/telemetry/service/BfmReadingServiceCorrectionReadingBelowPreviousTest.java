@@ -110,7 +110,7 @@ class BfmReadingServiceCorrectionReadingBelowPreviousTest {
     }
 
     @Test
-    @DisplayName("a correction below the previous reading is refused without disclosing the previous reading, "
+    @DisplayName("a correction below the previous reading is refused without disclosing either value, "
             + "and nothing is written")
     void belowPrevious_refusedWithoutDisclosingThePreviousReading() {
         correcting(row(ReadingChannel.BFM, "m3", "0", "1010", IngestionSource.NORMAL));
@@ -123,7 +123,7 @@ class BfmReadingServiceCorrectionReadingBelowPreviousTest {
         assertThat(response.getErrorCode()).isEqualTo(TelemetryErrorCode.READING_BELOW_PREVIOUS);
         assertThat(response.getMessage()).isEqualTo("Reading cannot be less than previous confirmed reading.");
         assertThat(response.getLastConfirmedReading()).isNull();
-        assertThat(response.getMeterReading()).isEqualByComparingTo("950.5");
+        assertThat(response.getMeterReading()).isNull();
         assertThat(response.getCorrelationId()).isEqualTo("corr-1");
         verify(supplyPlausibilityGuard, never()).assess(any(), any(), any(), any(), any(), any(), any(), any());
         verify(repo, never()).updateConfirmedReading(anyString(), anyLong(), any(), anyLong(), any(), any(), any());
