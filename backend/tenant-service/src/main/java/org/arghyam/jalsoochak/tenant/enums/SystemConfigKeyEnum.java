@@ -92,7 +92,18 @@ public enum SystemConfigKeyEnum implements ConfigKey {
      * No event is published, so telemetry-service picks up a change when its tenant config cache
      * expires (telemetry.cache.tenant-config.ttl-ms). Managed by Super User.
      */
-    MANUAL_READING_MAX_VALUE(ManualReadingMaxValueConfigDTO.class);
+    MANUAL_READING_MAX_VALUE(ManualReadingMaxValueConfigDTO.class),
+
+    /**
+     * Platform default for what happens to a cumulative meter reading (BFM, ELM) lower than the scheme's
+     * last confirmed one, for any tenant that has not set {@code TENANT_READING_BELOW_PREVIOUS_CHECK}.
+     * Format: { value: "AUDIT" }, one of the {@link ReadingBelowPreviousCheckMode} names in any case,
+     * stored in upper case. Unset means OFF.
+     * <p>
+     * No event is published, so telemetry-service picks up a change when its tenant config cache
+     * expires (telemetry.cache.tenant-config.ttl-ms). Managed by Super User.
+     */
+    READING_BELOW_PREVIOUS_CHECK(SimpleConfigValueDTO.class);
 
     private final Class<? extends ConfigValueDTO> dtoClass;
 

@@ -105,11 +105,88 @@ If OCR cannot extract a valid meter reading from the uploaded image:
 
 #### Reading less than previous confirmed reading
 
-If the submitted or confirmed reading is lower than the latest confirmed reading for the scheme:
+A BFM or ELM meter's running total only stays level or rises until the meter is replaced, so a lower
+reading is a misread or mistyped one. `ReadingBelowPreviousGuard` decides what happens to it, by the
+tenant's mode:
 
-- a tenant anomaly row is created for `READING_LESS_THAN_PREVIOUS`
-- an `ANOMALY_RECORDED` event is published
-- the reading is rejected
+| Mode | Lower reading |
+| --- | --- |
+| `OFF` (default) | Accepted unchecked. No baseline is read. |
+| `AUDIT` | Accepted, then logged (WARN `reading_below_previous_would_reject`) and counted. No anomaly is recorded, so dashboards don't move. |
+| `ENFORCE` | Rejected; nothing is stored. A `READING_LESS_THAN_PREVIOUS` anomaly is written with no `flow_reading_id`, `ANOMALY_RECORDED` is published with a fresh correlation id, and WARN `reading_below_previous_rejected` is logged. |
+
+The anomaly's `reason` says what was refused. A submission's is `Submitted reading is less than previous
+confirmed reading.`, which the continuous-schemes count and list treat as a reported day (it is matched
+on that exact text in analytics' `SchemeRegularityRepository`). A correction (`whatsapp_update_previous`,
+`api_correction`) gets `Correction rejected: less than previous confirmed reading. The stored reading is
+unchanged.`, which doesn't count: the stored reading stands, and a correction is not a submission.
+
+**Configuration.** The mode is the tenant's `TENANT_READING_BELOW_PREVIOUS_CHECK`, else the system's
+`READING_BELOW_PREVIOUS_CHECK` (tenant 0), else `OFF`. Both take `{"value":"AUDIT"}` and are written
+through `PUT /api/v1/tenants/{id}/config` and `PUT /api/v1/system/config` (Super User); tenant-service
+refuses an unknown mode. A change is not a cutover: each telemetry replica caches the config for up to
+`telemetry.cache.tenant-config.ttl-ms` (2 min) and judges readings by the old mode until then.
+`TENANT_CONFIG_UPDATED` clears the cache only on the one replica that consumes it (replicas share a
+consumer group), so allow the full TTL after a tenant or system change before relying on the new mode.
+A stored value telemetry can't read means `OFF`, logged at WARN, and never falls back to the system's.
+
+**Baseline.** The latest confirmed, non-quarantined, non-zero reading on the same scheme, channel and
+register, strictly before the reading's day. An equal reading always passes. A correction is never
+judged against the row it replaces, and the register is the one the value will be stored on. The day
+is the one the value is stored on too: a typed reading written over a pending meter-change row keeps
+that row's `reading_date`, which can be before today.
+
+**Paths checked** (the metric's `path` tag):
+
+| `path` | Entry point | Reply under `ENFORCE` |
+| --- | --- | --- |
+| `whatsapp_photo` | WhatsApp meter photo, after rollover resolution | Both values, in the operator's language where translated |
+| `whatsapp_typed` | WhatsApp typed reading (`/manual-reading`) | Both values, in the operator's language where translated |
+| `whatsapp_update_previous` | Operator's correction of their own earlier reading (`/update-previous-reading`) | Both values, in the operator's language where translated |
+| `api_submission` | Partner API `POST /api/v1/telemetry/readings` | HTTP 400, `error_code` `READING_BELOW_PREVIOUS` |
+| `api_correction` | Partner API `PUT /api/v1/telemetry/readings`, after the unit checks | HTTP 400, `error_code` `READING_BELOW_PREVIOUS` |
+
+Only a WhatsApp operator is told the submitted and previous values (in `message` and
+`lastConfirmedReading`). A partner API response carries neither; otherwise an API key could read any
+scheme's last reading by submitting a tiny number. The WhatsApp reply has English, Hindi and Punjabi
+text; Assamese falls back to English.
+
+**Not checked:**
+
+- PDU, IOT and MAN readings, which are not running totals
+- a meter-replacement reading, or a reading whose baseline predates a meter replacement recorded by the
+  end of its day, since that baseline is the old meter's
+- officer corrections (`/staff`), quarantine release, backfill and reset: these are how a bad baseline
+  gets fixed
+
+Lenient-ingestion readings (`ingestion_source` other than NORMAL; see
+[lenient-ingestion-missing-scheme-operator.md](lenient-ingestion-missing-scheme-operator.md)) are checked
+like any other, on POST, PUT and the WhatsApp correction: otherwise a partner could get a lower reading in
+by leaving out the phone. Any stored row can be the baseline, whatever its `ingestion_source`, so a
+too-high lenient reading blocks the scheme's later readings until an officer corrects it.
+
+Known gap: a meter change the operator reported but never sent a reading for stores their localized
+reason, not `METER_REPLACED`, so it isn't detected and the old meter stays the baseline.
+
+Known gap: the partner API can't report a meter replacement. `POST /readings` never marks a reading as
+one, and only the WhatsApp meter-change flow writes `METER_REPLACED`. Under `ENFORCE`, a new meter's
+first lower reading on a scheme with no WhatsApp meter change is refused, and so is every later one,
+because the old meter's total stays the baseline. Until there is an API or officer way to record a
+replacement, the only way in is to switch the tenant to `AUDIT` until the new meter has a reading from an
+earlier day on every register it reports, since each register has its own baseline (an ELM's kWh and
+kVAh). A reading on the same day, or on a register without one yet, is still judged against the old
+meter's total. A later correction of such a reading needs `AUDIT` again, since it is judged on the
+reading's own day.
+
+**Metric.** Counter `reading_below_previous` (`reading_below_previous_total` on `/actuator/prometheus`),
+tagged `mode`, `channel`, `path` and `outcome`: `accepted`, `no_baseline`, `skipped`, `would_reject`
+(AUDIT) or `rejected` (ENFORCE). Nothing is counted under `OFF` or on a channel that isn't checked.
+
+**Rollout.** Deploy tenant-service, then telemetry-service; with neither key set, nothing changes. Run a
+tenant on `AUDIT` for about a week and review its `would_reject` lines, which name the scheme, operator
+and both values. Correct each too-high earlier reading, then switch to `ENFORCE`. Roll back by writing
+`OFF`. Fixing old values doesn't cover future meter replacements, so keep a tenant whose schemes report
+only through the partner API on `AUDIT` (see the known gap above).
 
 #### Duplicate image submission
 

@@ -72,8 +72,15 @@ class SystemConfigKeyEnumTest {
     }
 
     @Test
-    @DisplayName("enum has exactly 8 values")
-    void enumHasEightValues() {
-        assertThat(SystemConfigKeyEnum.values()).hasSize(8);
+    @DisplayName("READING_BELOW_PREVIOUS_CHECK has SimpleConfigValueDTO class")
+    void readingBelowPreviousCheck_hasDtoClass() {
+        assertThat(SystemConfigKeyEnum.READING_BELOW_PREVIOUS_CHECK.getDtoClass())
+                .isEqualTo(SimpleConfigValueDTO.class);
+    }
+
+    @Test
+    @DisplayName("enum has exactly 9 values")
+    void enumHasNineValues() {
+        assertThat(SystemConfigKeyEnum.values()).hasSize(9);
     }
 }

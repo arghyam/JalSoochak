@@ -1,10 +1,12 @@
 package org.arghyam.jalsoochak.telemetry.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.arghyam.jalsoochak.telemetry.channel.MeterRegister;
 import org.arghyam.jalsoochak.telemetry.channel.ReadingChannel;
 import org.arghyam.jalsoochak.telemetry.channel.ReportingChannel;
 import org.arghyam.jalsoochak.telemetry.dto.requests.UpdatedPreviousReadingRequest;
 import org.arghyam.jalsoochak.telemetry.dto.response.CreateReadingResponse;
+import org.arghyam.jalsoochak.telemetry.dto.response.TelemetryErrorCode;
 import org.arghyam.jalsoochak.telemetry.event.TelemetryEventPublisher;
 import org.arghyam.jalsoochak.telemetry.repository.TelemetryLatestFlowReadingRecord;
 import org.arghyam.jalsoochak.telemetry.repository.TelemetryOperator;
@@ -13,6 +15,7 @@ import org.arghyam.jalsoochak.telemetry.repository.TelemetryTenantRepository;
 import org.arghyam.jalsoochak.telemetry.service.capture.ManualReadingMaxValues;
 import org.arghyam.jalsoochak.telemetry.service.capture.PduDayLimit;
 import org.arghyam.jalsoochak.telemetry.service.capture.PduDayLimitFixtures;
+import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuard;
 import org.arghyam.jalsoochak.telemetry.service.capture.SubmittedValueCapture;
 import org.arghyam.jalsoochak.telemetry.util.ReadingTime;
 import org.junit.jupiter.api.BeforeEach;
@@ -89,6 +92,9 @@ class MeterReadingConversationServiceUpdatePreviousReadingTest {
 
     @Mock
     private ConversationSchemeResolver conversationSchemeResolver;
+
+    @Mock
+    private ReadingBelowPreviousGuard readingBelowPreviousGuard;
 
     @Spy
     private ConversationMessageResolver messageResolver = ConversationMessageResolverFixtures.real();
@@ -254,6 +260,44 @@ class MeterReadingConversationServiceUpdatePreviousReadingTest {
         assertEquals(22L, replaced.getValue().get());
         verify(telemetryTenantRepository, never()).updateConfirmedReading(anyString(), anyLong(), any(), anyLong(), any(), any(), any());
         verify(readingRepublisher, never()).republish(anyString(), any(), anyLong());
+    }
+
+    @Test
+    void aCorrectionBelowThePreviousReadingIsRefusedWithBothValuesWithoutWritingAnything() {
+        targetRow(ReadingChannel.BFM, "1100");
+        when(readingBelowPreviousGuard.check(any())).thenReturn(Optional.of(new ReadingBelowPreviousGuard.Rejection(
+                new BigDecimal("950.50"), new BigDecimal("1000.000"))));
+
+        CreateReadingResponse resp = update("950.5");
+
+        assertEquals(false, resp.isSuccess());
+        assertEquals("REJECTED", resp.getQualityStatus());
+        assertEquals(TelemetryErrorCode.READING_BELOW_PREVIOUS, resp.getErrorCode());
+        assertEquals("Reading cannot be less than previous confirmed reading. "
+                + "Submitted reading: 950.5. Previous reading: 1000.", resp.getMessage());
+        assertEquals(new BigDecimal("1000.000"), resp.getLastConfirmedReading());
+        verify(telemetryTenantRepository, never()).updateConfirmedReading(anyString(), anyLong(), any(), anyLong(), any(), any(), any());
+        verify(readingRepublisher, never()).republish(anyString(), any(), anyLong());
+    }
+
+    @Test
+    void aCorrectionIsJudgedOnItsRowsDayChannelAndRegisterWithoutTheRowItself() {
+        targetRow(ReadingChannel.ELM, "kV.A.h", "5300");
+
+        update("5310.4");
+
+        verify(readingBelowPreviousGuard).check(ReadingBelowPreviousGuard.ProposedReading.builder()
+                .schemaName("tenant_test")
+                .tenantId(1)
+                .operatorId(1L)
+                .schemeId(10L)
+                .channel(ReadingChannel.ELM)
+                .register(MeterRegister.APPARENT_ENERGY)
+                .readingDate(TARGET_DATE)
+                .value(new BigDecimal("5310.4"))
+                .excludeReadingId(22L)
+                .path(ReadingBelowPreviousGuard.Path.WHATSAPP_UPDATE_PREVIOUS)
+                .build());
     }
 
     private void targetRow(ReadingChannel channel, String confirmedReading) {

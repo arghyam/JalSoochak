@@ -492,6 +492,16 @@ class ConversationLocalizationServiceTest {
         }
 
         @Test
+        void carriesDecimalReadingsIntoTheHindiComparisonMessage() {
+            String english = "Reading cannot be less than previous confirmed reading. "
+                    + "Submitted reading: 1234.56. Previous reading: 1240.5.";
+
+            assertThat(service.localizeMessage(english, HINDI))
+                    .isEqualTo("रीडिंग पिछली पुष्टि की गई रीडिंग से कम नहीं हो सकती। "
+                            + "जमा की गई रीडिंग: 1234.56। पिछली रीडिंग: 1240.5।");
+        }
+
+        @Test
         void fallsBackToTheGenericHindiComparisonMessageWhenTheReadingsAreAbsent() {
             assertThat(service.localizeMessage("Reading cannot be less than previous confirmed reading.", HINDI))
                     .isEqualTo("रीडिंग पिछली पुष्टि की गई रीडिंग से कम नहीं हो सकती।");

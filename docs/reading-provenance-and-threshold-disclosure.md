@@ -101,7 +101,7 @@ If the marker is wanted on analytics events too, `MeterReadingEvent` would need 
 | Finding | Decision |
 |---|---|
 | `confirmed_reading` bypasses the AI pipeline | **Intended behaviour.** Documented contract; accepted risk. |
-| No plausibility bound on submitted values | **Not wanted.** Readings are deliberately not restricted by min/max checks. The commented-out below-previous and below-minimum validations in `BfmReadingService` / `MeterReadingConversationService` are left as they are. |
+| No plausibility bound on submitted values | **Not wanted.** Readings are deliberately not restricted by min/max checks. The commented-out below-minimum validations in `BfmReadingService` / `MeterReadingConversationService` are left as they are. The below-previous check was later restored as a per-tenant option, `OFF` by default: see [anomaly-flows.md](anomaly-flows.md#reading-less-than-previous-confirmed-reading). |
 | `/manual-reading` has no API-key authentication | **Owned by the chatbot webhook authentication change**, handled separately. |
 | The tenant API key carries no capabilities | Not addressed — it only matters if value submission is to be restricted, which it is not. |
 

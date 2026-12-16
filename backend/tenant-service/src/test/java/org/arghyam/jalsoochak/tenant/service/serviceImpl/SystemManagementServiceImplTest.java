@@ -38,6 +38,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -271,6 +273,46 @@ class SystemManagementServiceImplTest {
         void setSystemConfigs_ManualReadingMaxValue_Null_Rejected() throws Exception {
             Map<SystemConfigKeyEnum, JsonNode> newConfigs = new HashMap<>();
             newConfigs.put(SystemConfigKeyEnum.MANUAL_READING_MAX_VALUE, objectMapper.readTree("null"));
+            SetSystemConfigRequestDTO request = SetSystemConfigRequestDTO.builder().configs(newConfigs).build();
+
+            when(SecurityUtils.getCurrentUserUuid()).thenReturn("admin-uuid");
+            when(tenantCommonRepository.findUserIdByUuid("admin-uuid")).thenReturn(Optional.of(1));
+
+            assertThrows(InvalidConfigValueException.class, () -> systemManagementService.setSystemConfigs(request));
+            verify(tenantCommonRepository, never()).upsertConfig(anyInt(), anyString(), anyString(), anyInt());
+        }
+
+        @Test
+        @DisplayName("READING_BELOW_PREVIOUS_CHECK is stored for tenant-0 with the mode in upper case")
+        void setSystemConfigs_ReadingBelowPreviousCheck_StoresUpperCaseMode() throws Exception {
+            Map<SystemConfigKeyEnum, JsonNode> newConfigs = new HashMap<>();
+            newConfigs.put(SystemConfigKeyEnum.READING_BELOW_PREVIOUS_CHECK,
+                    objectMapper.readTree("{\"value\":\"enforce\"}"));
+            SetSystemConfigRequestDTO request = SetSystemConfigRequestDTO.builder().configs(newConfigs).build();
+
+            when(SecurityUtils.getCurrentUserUuid()).thenReturn("admin-uuid");
+            when(tenantCommonRepository.findUserIdByUuid("admin-uuid")).thenReturn(Optional.of(1));
+            ArgumentCaptor<String> serialized = ArgumentCaptor.forClass(String.class);
+            when(tenantCommonRepository.upsertConfig(eq(0),
+                    eq(SystemConfigKeyEnum.READING_BELOW_PREVIOUS_CHECK.name()), serialized.capture(), eq(1)))
+                    .thenAnswer(inv -> Optional.of(ConfigDTO.builder()
+                            .configKey(SystemConfigKeyEnum.READING_BELOW_PREVIOUS_CHECK.name())
+                            .configValue(inv.getArgument(2))
+                            .build()));
+
+            SystemConfigResponseDTO result = systemManagementService.setSystemConfigs(request);
+
+            assertEquals("{\"value\":\"ENFORCE\"}", serialized.getValue());
+            assertEquals("ENFORCE", ((SimpleConfigValueDTO) result.getConfigs()
+                    .get(SystemConfigKeyEnum.READING_BELOW_PREVIOUS_CHECK)).getValue());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"null", "{}", "{\"value\":\" \"}", "{\"value\":\"STRICT\"}"})
+        @DisplayName("READING_BELOW_PREVIOUS_CHECK with a missing or unknown mode is rejected before it reaches the database")
+        void setSystemConfigs_ReadingBelowPreviousCheck_InvalidMode_Rejected(String value) throws Exception {
+            Map<SystemConfigKeyEnum, JsonNode> newConfigs = new HashMap<>();
+            newConfigs.put(SystemConfigKeyEnum.READING_BELOW_PREVIOUS_CHECK, objectMapper.readTree(value));
             SetSystemConfigRequestDTO request = SetSystemConfigRequestDTO.builder().configs(newConfigs).build();
 
             when(SecurityUtils.getCurrentUserUuid()).thenReturn("admin-uuid");
