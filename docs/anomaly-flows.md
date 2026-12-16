@@ -156,11 +156,14 @@ text; Assamese falls back to English.
 - PDU, IOT and MAN readings, which are not running totals
 - a meter-replacement reading, or a reading whose baseline predates a meter replacement recorded by the
   end of its day, since that baseline is the old meter's
-- lenient-ingestion readings (`ingestion_source` other than NORMAL; see
-  [lenient-ingestion-missing-scheme-operator.md](lenient-ingestion-missing-scheme-operator.md)), on PUT
-  and the WhatsApp correction as on POST, so a row accepted on POST can still be corrected
 - officer corrections (`/staff`), quarantine release, backfill and reset: these are how a bad baseline
   gets fixed
+
+Lenient-ingestion readings (`ingestion_source` other than NORMAL; see
+[lenient-ingestion-missing-scheme-operator.md](lenient-ingestion-missing-scheme-operator.md)) are checked
+like any other, on POST, PUT and the WhatsApp correction: otherwise a partner could get a lower reading in
+by leaving out the phone. Any stored row can be the baseline, whatever its `ingestion_source`, so a
+too-high lenient reading blocks the scheme's later readings until an officer corrects it.
 
 Known gap: a meter change the operator reported but never sent a reading for stores their localized
 reason, not `METER_REPLACED`, so it isn't detected and the old meter stays the baseline.

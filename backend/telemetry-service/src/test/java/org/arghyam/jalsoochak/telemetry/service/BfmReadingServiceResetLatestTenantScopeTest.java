@@ -107,7 +107,6 @@ class BfmReadingServiceResetLatestTenantScopeTest {
                 ReadingChannel.BFM.getCode(),
                 null,
                 0,
-                0,
                 READING_AT
         );
     }
@@ -167,7 +166,7 @@ class BfmReadingServiceResetLatestTenantScopeTest {
                         "",
                         READING_DATE, READING_AT, ReadingChannel.BFM.getCode(),
                         null,
-                        QuarantineReason.IMPLAUSIBLE_WATER_SUPPLY, 0, READING_AT)));
+                        QuarantineReason.IMPLAUSIBLE_WATER_SUPPLY, READING_AT)));
 
         service.resetLatestConfirmedReadingByPhone(PHONE, CALLER_TENANT_ID, ReportingChannel.API);
 

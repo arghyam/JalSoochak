@@ -350,7 +350,6 @@ public class BfmReadingService {
                         .readingDate(LocalDate.from(readingAt))
                         .value(effectiveConfirmedReading)
                         .meterReplaced(isMeterReplaced)
-                        .ingestionSource(request.getIngestionSource())
                         .path(request.getReportedVia() == ReportingChannel.API
                                 ? ReadingBelowPreviousGuard.Path.API_SUBMISSION
                                 : ReadingBelowPreviousGuard.Path.WHATSAPP_PHOTO)
@@ -1006,7 +1005,6 @@ public class BfmReadingService {
                         .register(captured.register())
                         .readingDate(readingDate)
                         .value(confirmedReading)
-                        .ingestionSource(reading.ingestionSource())
                         .excludeReadingId(reading.id())
                         .path(ReadingBelowPreviousGuard.Path.API_CORRECTION)
                         .build());

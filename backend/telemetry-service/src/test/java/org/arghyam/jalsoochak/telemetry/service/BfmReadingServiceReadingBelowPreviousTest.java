@@ -1,6 +1,7 @@
 package org.arghyam.jalsoochak.telemetry.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.arghyam.jalsoochak.telemetry.channel.MeterRegister;
 import org.arghyam.jalsoochak.telemetry.channel.ReadingChannel;
 import org.arghyam.jalsoochak.telemetry.channel.ReadingChannelResolver;
@@ -12,6 +13,7 @@ import org.arghyam.jalsoochak.telemetry.dto.response.OcrReadingResult;
 import org.arghyam.jalsoochak.telemetry.dto.response.TelemetryErrorCode;
 import org.arghyam.jalsoochak.telemetry.event.TelemetryEventPublisher;
 import org.arghyam.jalsoochak.telemetry.repository.FlowReadingVersion;
+import org.arghyam.jalsoochak.telemetry.repository.TelemetryConfirmedReadingSnapshot;
 import org.arghyam.jalsoochak.telemetry.repository.TelemetryOperator;
 import org.arghyam.jalsoochak.telemetry.repository.TelemetryTenantRepository;
 import org.arghyam.jalsoochak.telemetry.repository.TenantConfigRepository;
@@ -22,12 +24,15 @@ import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuar
 import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuard.Path;
 import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuard.ProposedReading;
 import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuard.Rejection;
+import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousPolicy;
 import org.arghyam.jalsoochak.telemetry.service.capture.SubmittedValueCapture;
 import org.arghyam.jalsoochak.telemetry.service.water.SupplyPlausibilityFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -96,7 +101,15 @@ class BfmReadingServiceReadingBelowPreviousTest {
 
     @BeforeEach
     void setUp() {
-        service = new BfmReadingService(
+        service = serviceWith(readingBelowPreviousGuard);
+        lenient().when(readingChannelResolver.resolve(any(), any(), any())).thenReturn(ReadingChannel.BFM);
+        when(repo.existsSchemeById(SCHEMA, SCHEME_ID)).thenReturn(true);
+        when(repo.findOperatorById(SCHEMA, OPERATOR_ID)).thenReturn(Optional.of(operator));
+        lenient().when(repo.isOperatorMappedToScheme(SCHEMA, OPERATOR_ID, SCHEME_ID)).thenReturn(true);
+    }
+
+    private BfmReadingService serviceWith(ReadingBelowPreviousGuard guard) {
+        return new BfmReadingService(
                 repo,
                 telemetryEventPublisher,
                 null,
@@ -116,12 +129,8 @@ class BfmReadingServiceReadingBelowPreviousTest {
                 new SubmittedValueCapture(mock(ManualReadingMaxValues.class)),
                 pduDayLimit,
                 calculationParametersSnapshotter,
-                readingBelowPreviousGuard,
+                guard,
                 null);
-        lenient().when(readingChannelResolver.resolve(any(), any(), any())).thenReturn(ReadingChannel.BFM);
-        when(repo.existsSchemeById(SCHEMA, SCHEME_ID)).thenReturn(true);
-        when(repo.findOperatorById(SCHEMA, OPERATOR_ID)).thenReturn(Optional.of(operator));
-        lenient().when(repo.isOperatorMappedToScheme(SCHEMA, OPERATOR_ID, SCHEME_ID)).thenReturn(true);
     }
 
     @Test
@@ -199,19 +208,49 @@ class BfmReadingServiceReadingBelowPreviousTest {
     }
 
     @Test
-    @DisplayName("an API submission is tagged as one and carries its ingestion source, with no OCR pick")
+    @DisplayName("an API submission is tagged as one, with no OCR pick")
     void apiSubmission_proposedReading() {
         stubTrackedPersistence();
 
-        service.createReading(asserted("950.5").ingestionSource(IngestionSource.OPERATOR_NOT_MAPPED).build(),
-                SCHEMA, operator, CONTACT, false);
+        service.createReading(asserted("950.5").build(), SCHEMA, operator, CONTACT, false);
 
         ProposedReading proposed = proposed();
         assertThat(proposed.path()).isEqualTo(Path.API_SUBMISSION);
-        assertThat(proposed.ingestionSource()).isEqualTo(IngestionSource.OPERATOR_NOT_MAPPED);
         assertThat(proposed.value()).isEqualByComparingTo("950.5");
         assertThat(proposed.aiReading()).isNull();
         assertThat(proposed.meterReplaced()).isFalse();
+    }
+
+    /**
+     * Through the real guard: how a submission's scheme or operator was resolved doesn't exempt it, so
+     * leaving out the phone, or naming an operator not mapped to the scheme, can't get a lower reading in.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {
+            IngestionSource.PHONE_ABSENT,
+            IngestionSource.PHONE_ABSENT | IngestionSource.UNKNOWN_OPERATOR,
+            IngestionSource.OPERATOR_NOT_MAPPED,
+            IngestionSource.UNKNOWN_OPERATOR,
+            IngestionSource.UNKNOWN_SCHEME})
+    @DisplayName("a lenient-ingestion API submission below the previous reading is refused like any other")
+    void lenientApiSubmission_isChecked(int ingestionSource) {
+        ReadingBelowPreviousPolicy policy = mock(ReadingBelowPreviousPolicy.class);
+        when(policy.modeFor(TENANT_ID)).thenReturn(ReadingBelowPreviousPolicy.Mode.ENFORCE);
+        when(repo.findLatestConfirmedReadingSnapshotBeforeDate(SCHEMA, SCHEME_ID, ReadingChannel.BFM,
+                MeterRegister.STANDARD, READING_TIME.toLocalDate(), null))
+                .thenReturn(Optional.of(new TelemetryConfirmedReadingSnapshot(new BigDecimal("1000"),
+                        READING_TIME.minusDays(1), READING_TIME.minusDays(1))));
+        BfmReadingService enforcing = serviceWith(
+                new ReadingBelowPreviousGuard(policy, repo, telemetryEventPublisher, new SimpleMeterRegistry()));
+
+        CreateReadingResponse response = enforcing.createReading(
+                asserted("950.5").ingestionSource(ingestionSource).build(), SCHEMA, operator, CONTACT, false);
+
+        assertThat(response.isSuccess()).isFalse();
+        assertThat(response.getErrorCode()).isEqualTo(TelemetryErrorCode.READING_BELOW_PREVIOUS);
+        verify(repo).createTenantAnomalyRecord(eq(SCHEMA), any());
+        verify(repo, never()).persistFlowReadingWithTracking(any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test

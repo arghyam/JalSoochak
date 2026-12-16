@@ -10,7 +10,6 @@ import org.arghyam.jalsoochak.telemetry.repository.TelemetryConfirmedReadingSnap
 import org.arghyam.jalsoochak.telemetry.repository.TelemetryTenantRepository;
 import org.arghyam.jalsoochak.telemetry.repository.TenantAnomalyRecord;
 import org.arghyam.jalsoochak.telemetry.service.AnomalyConstants;
-import org.arghyam.jalsoochak.telemetry.service.IngestionSource;
 import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuard.Path;
 import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuard.ProposedReading;
 import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousGuard.Rejection;
@@ -137,19 +136,6 @@ class ReadingBelowPreviousGuardTest {
             mode(Mode.ENFORCE);
 
             assertThat(guard.check(reading("1").meterReplaced(true).build())).isEmpty();
-
-            verifyNoInteractions(telemetryTenantRepository, telemetryEventPublisher);
-            assertThat(count("ENFORCE", "skipped")).isEqualTo(1);
-        }
-
-        @ParameterizedTest
-        @ValueSource(ints = {IngestionSource.UNKNOWN_SCHEME, IngestionSource.UNKNOWN_OPERATOR,
-                IngestionSource.OPERATOR_NOT_MAPPED, IngestionSource.PHONE_ABSENT})
-        @DisplayName("a lenient-ingestion submission is skipped: its placeholder scheme mixes unrelated readings")
-        void lenientIngestion_isSkipped(int ingestionSource) {
-            mode(Mode.ENFORCE);
-
-            assertThat(guard.check(reading("1").ingestionSource(ingestionSource).build())).isEmpty();
 
             verifyNoInteractions(telemetryTenantRepository, telemetryEventPublisher);
             assertThat(count("ENFORCE", "skipped")).isEqualTo(1);
@@ -326,15 +312,6 @@ class ReadingBelowPreviousGuardTest {
             baseline(BASELINE);
 
             assertThat(guard.check(reading("1").register(null).build())).isPresent();
-        }
-
-        @Test
-        @DisplayName("a reading recorded as NORMAL ingestion is checked")
-        void normalIngestion_isChecked() {
-            mode(Mode.ENFORCE);
-            baseline(BASELINE);
-
-            assertThat(guard.check(reading("1").ingestionSource(IngestionSource.NORMAL).build())).isPresent();
         }
     }
 }

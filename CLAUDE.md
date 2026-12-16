@@ -267,7 +267,7 @@ confirmed reading before its day (same channel and register). Mode `OFF` | `AUDI
 tenant's key, else the system's `READING_BELOW_PREVIOUS_CHECK`, else `OFF`; an unreadable value means
 `OFF`. `AUDIT` only logs and counts `reading_below_previous`; `ENFORCE` rejects and files
 `READING_LESS_THAN_PREVIOUS`. Checked on WhatsApp photo, typed and update-previous readings and partner API
-POST and PUT; skipped for meter replacements and lenient ingestion. Officer corrections, quarantine release,
+POST and PUT, lenient-ingestion readings included; skipped for meter replacements. Officer corrections, quarantine release,
 backfill and reset are never checked: they fix bad baselines. Only WhatsApp replies may carry the values,
 never an API response. `@InjectMocks` tests of `BfmReadingService` or `MeterReadingConversationService`
 need `@Mock ReadingBelowPreviousGuard`. Details: `docs/anomaly-flows.md`.

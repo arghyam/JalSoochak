@@ -12,7 +12,6 @@ import org.arghyam.jalsoochak.telemetry.repository.TelemetryConfirmedReadingSnap
 import org.arghyam.jalsoochak.telemetry.repository.TelemetryTenantRepository;
 import org.arghyam.jalsoochak.telemetry.repository.TenantAnomalyRecord;
 import org.arghyam.jalsoochak.telemetry.service.AnomalyConstants;
-import org.arghyam.jalsoochak.telemetry.service.IngestionSource;
 import org.arghyam.jalsoochak.telemetry.service.capture.ReadingBelowPreviousPolicy.Mode;
 import org.springframework.stereotype.Component;
 
@@ -40,10 +39,11 @@ import java.util.UUID;
  * </ul>
  *
  * <p>Not checked: a channel that isn't a running total; a meter-replacement reading, which starts a new
- * baseline; a reading whose baseline is older than a meter replacement recorded by the end of its day,
- * since that baseline is the old meter's; and a lenient-ingestion submission, whose placeholder scheme
- * mixes readings of unrelated schemes. Callers apply it to operator submissions and the partner API only. Officer corrections,
- * quarantine release, backfill and reset are how a bad earlier reading gets fixed, so they must stay open.
+ * baseline; and a reading whose baseline is older than a meter replacement recorded by the end of its day,
+ * since that baseline is the old meter's. How a submission's scheme or operator was resolved (its
+ * {@code ingestion_source}) exempts nothing: otherwise leaving out the phone would get a lower reading in.
+ * Callers apply it to operator submissions and the partner API only. Officer corrections, quarantine
+ * release, backfill and reset are how a bad earlier reading gets fixed, so they must stay open.
  *
  * <p>The baseline is the latest confirmed, non-quarantined, non-zero reading on the same channel and
  * register strictly before the reading's day, which is the one analytics measures the day's volume from.
@@ -94,7 +94,6 @@ public class ReadingBelowPreviousGuard {
      * @param readingDate            the day the reading is for; its baseline is from an earlier day
      * @param value                  in its stored unit; null is not checked
      * @param meterReplaced          true when this reading starts a new meter's baseline
-     * @param ingestionSource        an {@link IngestionSource} bitmask; null reads as NORMAL
      * @param excludeReadingId       the row this value corrects, which is never its own baseline
      * @param aiReading              the value OCR extracted, for the anomaly; null when nothing was read
      * @param aiConfidencePercentage OCR's confidence, for the anomaly
@@ -110,7 +109,6 @@ public class ReadingBelowPreviousGuard {
             LocalDate readingDate,
             BigDecimal value,
             boolean meterReplaced,
-            Integer ingestionSource,
             Long excludeReadingId,
             Path path,
             BigDecimal aiReading,
@@ -150,7 +148,7 @@ public class ReadingBelowPreviousGuard {
         if (mode == Mode.OFF) {
             return Optional.empty();
         }
-        if (reading.meterReplaced() || isLenientIngestion(reading) || reading.value() == null) {
+        if (reading.meterReplaced() || reading.value() == null) {
             count(mode, reading, "skipped");
             return Optional.empty();
         }
@@ -199,10 +197,6 @@ public class ReadingBelowPreviousGuard {
         recordAnomaly(reading, baseline);
         count(mode, reading, "rejected");
         return Optional.of(new Rejection(reading.value(), baseline.confirmedReading()));
-    }
-
-    private static boolean isLenientIngestion(ProposedReading reading) {
-        return reading.ingestionSource() != null && reading.ingestionSource() != IngestionSource.NORMAL;
     }
 
     /**

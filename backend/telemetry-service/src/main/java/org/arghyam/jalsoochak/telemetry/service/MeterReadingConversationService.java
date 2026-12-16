@@ -1953,7 +1953,7 @@ public class MeterReadingConversationService {
             BigDecimal correctedReading = captured.value();
 
             // READING-BELOW-PREVIOUS: the corrected row is never its own baseline; it holds the value
-            // being replaced. A lenient-ingestion row is skipped, as on the partner API's PUT.
+            // being replaced.
             Optional<ReadingBelowPreviousGuard.Rejection> belowPrevious = readingBelowPreviousGuard.check(
                     ReadingBelowPreviousGuard.ProposedReading.builder()
                             .schemaName(operatorWithSchema.schemaName())
@@ -1964,7 +1964,6 @@ public class MeterReadingConversationService {
                             .register(captured.register())
                             .readingDate(targetDayRecord.readingDate())
                             .value(correctedReading)
-                            .ingestionSource(targetDayRecord.ingestionSource())
                             .excludeReadingId(targetDayRecord.id())
                             .path(ReadingBelowPreviousGuard.Path.WHATSAPP_UPDATE_PREVIOUS)
                             .build());

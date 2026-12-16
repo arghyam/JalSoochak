@@ -113,7 +113,7 @@ class BfmReadingServiceCorrectionReadingBelowPreviousTest {
     @DisplayName("a correction below the previous reading is refused without disclosing either value, "
             + "and nothing is written")
     void belowPrevious_refusedWithoutDisclosingThePreviousReading() {
-        correcting(row(ReadingChannel.BFM, "m3", "0", "1010", IngestionSource.NORMAL));
+        correcting(row(ReadingChannel.BFM, "m3", "0", "1010"));
         when(readingBelowPreviousGuard.check(any())).thenReturn(Optional.of(REJECTION));
 
         CreateReadingResponse response = correct("950.5", null);
@@ -132,10 +132,10 @@ class BfmReadingServiceCorrectionReadingBelowPreviousTest {
     }
 
     @Test
-    @DisplayName("a correction is judged on the corrected row's day, scheme and ingestion source, in its stored "
-            + "unit, and never against the row itself")
+    @DisplayName("a correction is judged on the corrected row's day and scheme, in its stored unit, and never "
+            + "against the row itself")
     void correlationIdPath_proposedReading() {
-        correcting(row(ReadingChannel.BFM, "m3", "0", "1010", IngestionSource.OPERATOR_NOT_MAPPED));
+        correcting(row(ReadingChannel.BFM, "m3", "0", "1010"));
 
         correct("950500", "L");
 
@@ -152,7 +152,6 @@ class BfmReadingServiceCorrectionReadingBelowPreviousTest {
                         .readingDate(READING_DATE)
                         .value(new BigDecimal("950.5"))
                         .meterReplaced(false)
-                        .ingestionSource(IngestionSource.OPERATOR_NOT_MAPPED)
                         .excludeReadingId(READING_ID)
                         .path(Path.API_CORRECTION)
                         .build());
@@ -161,7 +160,7 @@ class BfmReadingServiceCorrectionReadingBelowPreviousTest {
     @Test
     @DisplayName("a correction whose declared unit moves the row to the other register is judged on that register")
     void registerMovedByTheDeclaredUnit_judgedOnTheNewRegister() {
-        correcting(row(ReadingChannel.ELM, "kV.A.h", "0", "5300", IngestionSource.NORMAL));
+        correcting(row(ReadingChannel.ELM, "kV.A.h", "0", "5300"));
 
         correct("4821.5", "kWh");
 
@@ -176,7 +175,7 @@ class BfmReadingServiceCorrectionReadingBelowPreviousTest {
         when(operatorContextService.resolveOperatorWithSchema(CONTACT, TENANT_ID))
                 .thenReturn(new TelemetryOperatorWithSchema(SCHEMA, operator));
         when(repo.findLatestFlowReadingByOperator(SCHEMA, OPERATOR_ID))
-                .thenReturn(Optional.of(row(ReadingChannel.BFM, "m3", "0", "1010", IngestionSource.NORMAL)));
+                .thenReturn(Optional.of(row(ReadingChannel.BFM, "m3", "0", "1010")));
 
         service.updateConfirmedReading(null, CONTACT, new BigDecimal("950.5"), null, TENANT_ID);
 
@@ -191,7 +190,7 @@ class BfmReadingServiceCorrectionReadingBelowPreviousTest {
     @Test
     @DisplayName("a correction the guard lets through is written as before")
     void accepted_isWritten() {
-        correcting(row(ReadingChannel.BFM, "m3", "0", "1010", IngestionSource.NORMAL));
+        correcting(row(ReadingChannel.BFM, "m3", "0", "1010"));
 
         CreateReadingResponse response = correct("1020", null);
 
@@ -206,7 +205,7 @@ class BfmReadingServiceCorrectionReadingBelowPreviousTest {
     @DisplayName("a correction refused for its unit never reaches the guard, so no anomaly is filed for it")
     void refusedUnit_neverReachesTheGuard() {
         // Read from a photo of the kVAh register, so it can't be corrected in kWh.
-        correcting(row(ReadingChannel.ELM, "kV.A.h", "5300", "5300", IngestionSource.NORMAL));
+        correcting(row(ReadingChannel.ELM, "kV.A.h", "5300", "5300"));
 
         CreateReadingResponse response = correct("4821.5", "kWh");
 
@@ -219,11 +218,10 @@ class BfmReadingServiceCorrectionReadingBelowPreviousTest {
     }
 
     private static TelemetryLatestFlowReadingRecord row(ReadingChannel channel, String storedUnit,
-                                                        String extractedValue, String storedValue,
-                                                        int ingestionSource) {
+                                                        String extractedValue, String storedValue) {
         return new TelemetryLatestFlowReadingRecord(READING_ID, SCHEME_ID, OPERATOR_ID, "corr-1",
                 new BigDecimal(extractedValue), new BigDecimal(storedValue), "", READING_DATE,
-                READING_DATE.atTime(9, 30), channel.getCode(), storedUnit, 0, ingestionSource, null);
+                READING_DATE.atTime(9, 30), channel.getCode(), storedUnit, 0, null);
     }
 
     private CreateReadingResponse correct(String value, String unit) {

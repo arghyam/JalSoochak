@@ -109,7 +109,6 @@ class BfmReadingServicePhoneOptionalUpdateTest {
                 ReadingChannel.BFM.getCode(),
                 null,
                 0,
-                0,
                 null
         );
     }
