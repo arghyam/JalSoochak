@@ -12,13 +12,21 @@ import static org.mockito.Mockito.when;
 
 import java.util.Map;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -32,8 +40,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 @ExtendWith(MockitoExtension.class)
 class KafkaProducerTest {
 
-    private static final String DEFAULT_TOPIC = "message-service-topic";
-
     @Mock
     private KafkaTemplate<String, String> kafkaTemplate;
 
@@ -43,29 +49,22 @@ class KafkaProducerTest {
     @InjectMocks
     private KafkaProducer kafkaProducer;
 
-    // ─────────────────────────── sendMessage ───────────────────────────────────
+    private final Logger logger = (Logger) LoggerFactory.getLogger(KafkaProducer.class);
+    private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    private Level originalLevel;
 
-    @Test
-    void sendMessage_publishesRawStringToDefaultTopic() {
-        kafkaProducer.sendMessage("hello world");
-
-        verify(kafkaTemplate).send(DEFAULT_TOPIC, "hello world");
+    @BeforeEach
+    void attachAppender() {
+        originalLevel = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
+        appender.start();
+        logger.addAppender(appender);
     }
 
-    @Test
-    void sendMessage_publishesEmptyString_whenMessageIsEmpty() {
-        kafkaProducer.sendMessage("");
-
-        verify(kafkaTemplate).send(DEFAULT_TOPIC, "");
-    }
-
-    @Test
-    void sendMessage_alwaysUsesHardcodedDefaultTopic_notTheCustomTopic() {
-        kafkaProducer.sendMessage("some event payload");
-
-        // Must go to message-service-topic, never to common-topic or other topics
-        verify(kafkaTemplate).send(eq(DEFAULT_TOPIC), anyString());
-        verify(kafkaTemplate, never()).send(eq("common-topic"), anyString());
+    @AfterEach
+    void detachAppender() {
+        logger.detachAppender(appender);
+        logger.setLevel(originalLevel);
     }
 
     // ─────────────────────────── publishJson ───────────────────────────────────
@@ -124,6 +123,23 @@ class KafkaProducerTest {
         String json = jsonCaptor.getValue();
         assertThat(json).contains("WHATSAPP_CONTACT_REGISTERED");
         assertThat(json).contains("10");
+    }
+
+    @Test
+    void publishJson_logsThePayloadOnlyAtDebug_sinceDeadLetterEventsCarryPhonesAndEmails() {
+        KafkaProducer producerWithRealMapper = new KafkaProducer(kafkaTemplate, new ObjectMapper());
+
+        producerWithRealMapper.publishJson("welcome-message-dlt",
+                Map.of("eventType", "SEND_WELCOME_MESSAGE_RETRY", "phone", "919876543210"));
+
+        assertThat(appender.list)
+                .filteredOn(event -> event.getLevel().isGreaterOrEqual(Level.INFO))
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .noneMatch(message -> message.contains("919876543210"));
+        assertThat(appender.list)
+                .filteredOn(event -> event.getLevel() == Level.DEBUG)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .anyMatch(message -> message.contains("welcome-message-dlt"));
     }
 
     // ──────────────────── serialisation failure propagation ────────────────────

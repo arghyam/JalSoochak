@@ -12,20 +12,14 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class KafkaProducer {
 
-    private static final String TOPIC = "message-service-topic";
-
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final ObjectMapper objectMapper;
-
-    public void sendMessage(String message) {
-        log.info("Publishing message to topic [{}]: {}", TOPIC, message);
-        kafkaTemplate.send(TOPIC, message);
-    }
 
     public void publishJson(String topic, Object event) {
         try {
             String json = objectMapper.writeValueAsString(event);
-            log.info("Publishing JSON to topic [{}]: {}", topic, json);
+            // DEBUG only: the dead-letter events carry phone numbers and email addresses.
+            log.debug("Publishing JSON to topic [{}]: {}", topic, json);
             kafkaTemplate.send(topic, json);
         } catch (JsonProcessingException e) {
             log.error("Failed to serialize event for topic [{}]: {}", topic, e.getMessage(), e);

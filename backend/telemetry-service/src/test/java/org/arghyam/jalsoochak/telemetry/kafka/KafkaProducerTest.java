@@ -1,9 +1,15 @@
 package org.arghyam.jalsoochak.telemetry.kafka;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -12,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 
@@ -42,6 +49,24 @@ class KafkaProducerTest {
 
     @Mock
     private KafkaTemplate<String, String> kafkaTemplate;
+
+    private final Logger logger = (Logger) LoggerFactory.getLogger(KafkaProducer.class);
+    private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    private Level originalLevel;
+
+    @BeforeEach
+    void attachAppender() {
+        originalLevel = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
+        appender.start();
+        logger.addAppender(appender);
+    }
+
+    @AfterEach
+    void detachAppender() {
+        logger.detachAppender(appender);
+        logger.setLevel(originalLevel);
+    }
 
     private KafkaProducer producer() {
         return new KafkaProducer(kafkaTemplate, new ObjectMapper());
@@ -125,6 +150,21 @@ class KafkaProducerTest {
                 .thenReturn(CompletableFuture.completedFuture(result));
 
         assertThat(producer().publishJson(TOPIC, Map.of("k", "v"))).isTrue();
+    }
+
+    /** A generic publisher cannot know what an event carries, so the payload stays at DEBUG. */
+    @Test
+    void publishJsonLogsThePayloadOnlyAtDebug() {
+        CompletableFuture<SendResult<String, String>> sent = completedSend();
+        when(kafkaTemplate.send(anyString(), anyString())).thenReturn(sent);
+
+        producer().publishJson(TOPIC, Map.of("eventType", "TEST", "marker", "payload-marker-7f3a"));
+
+        assertThat(appender.list)
+                .filteredOn(event -> event.getLevel().isGreaterOrEqual(Level.INFO))
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .isNotEmpty()
+                .noneMatch(message -> message.contains("payload-marker-7f3a"));
     }
 
     @Test

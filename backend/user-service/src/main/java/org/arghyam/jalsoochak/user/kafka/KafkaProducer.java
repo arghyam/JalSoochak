@@ -43,8 +43,9 @@ public class KafkaProducer {
     private boolean publish(String topic, String key, Object event) {
         try {
             String json = objectMapper.writeValueAsString(event);
-            // Log the full payload so operators can confirm what other services will consume.
-            log.info("[kafka:publish] topic={} payload={}", topic, json);
+            // Never the payload, at any level: SEND_LOGIN_OTP carries a plaintext OTP, and the welcome
+            // and language events carry operators' phone numbers.
+            log.debug("[kafka:publish] topic={} key={}", topic, key);
 
             CompletableFuture<SendResult<String, String>> fut = key == null
                     ? kafkaTemplate.send(topic, json)

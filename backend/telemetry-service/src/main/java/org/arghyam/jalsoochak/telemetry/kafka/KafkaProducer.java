@@ -30,12 +30,13 @@ public class KafkaProducer {
     }
 
     /**
-     * Serializes {@code event} to JSON and publishes it to the given topic.
+     * Serializes {@code event} to JSON and publishes it to the given topic. The payload is logged at
+     * DEBUG only, as in the keyed and awaiting variants.
      */
     public boolean publishJson(String topic, Object event) {
         try {
             String json = objectMapper.writeValueAsString(event);
-            log.info("[kafka:publish] topic={} payload={}", topic, json);
+            log.debug("[kafka:publish] topic={} payload={}", topic, json);
 
             logOutcome(topic, kafkaTemplate.send(topic, json));
             return true;

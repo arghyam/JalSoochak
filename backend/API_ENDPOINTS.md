@@ -292,9 +292,6 @@ they reject the value read from their photo.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/v1/message/notifications` | Send a notification (specify channel in body) |
-| POST | `/api/v1/message/events` | Dispatch a Kafka event |
-| POST | `/api/v1/message/trigger-welcome-message` | Send the welcome message (called by the chatbot flow; public) |
 | POST | `/api/v1/message/delivery-receipts/{providerId}` | Provider delivery-status push. Public; each provider's adapter checks its signature or shared secret → 200, 400, 401, or 404 for an unknown provider |
 
 ---
@@ -304,7 +301,6 @@ they reject the value read from their photo.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/api/v1/anomalies` | List anomaly records |
-| POST | `/api/v1/publish` | Dispatch a Kafka event |
 
 ---
 
@@ -635,7 +631,7 @@ reported via `WEB` (`channel_master_table` id 10, V66).
 | Old | New |
 |-----|-----|
 | `GET /api/anomalies` | `GET /api/v1/anomalies` |
-| `POST /api/publish` | `POST /api/v1/publish` |
+| `POST /api/publish` | — (removed) |
 
 ---
 
@@ -644,5 +640,5 @@ reported via `WEB` (`channel_master_table` id 10, V66).
 | Old | New | Notes |
 |-----|-----|-------|
 | `GET /api/notifications` | — | Removed; only ever returned placeholder data |
-| `POST /api/notifications/send` | `POST /api/v1/message/notifications` | Verb `/send` removed; use POST to collection |
-| `POST /api/publish` | `POST /api/v1/message/events` | Renamed to noun; added `/v1/message/` prefix |
+| `POST /api/notifications/send` | — | Removed; messages are sent only from Kafka events |
+| `POST /api/publish` | — | Removed; services publish their own events |

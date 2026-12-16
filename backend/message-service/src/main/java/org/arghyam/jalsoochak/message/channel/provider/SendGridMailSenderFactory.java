@@ -10,6 +10,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import java.time.Duration;
+
 /**
  * PER-TENANT-PROVIDERS: builds one tenant's {@link SendGridMailSender} from its stored settings and
  * its decrypted API key (O2-2).
@@ -46,22 +48,27 @@ public class SendGridMailSenderFactory implements EmailSenderFactory {
     private final WebClient.Builder webClientBuilder;
     private final MailProperties mailProperties;
     private final boolean statusLookupEnabled;
+    private final Duration sendTimeout;
 
     public SendGridMailSenderFactory(WebClient.Builder webClientBuilder, MailProperties mailProperties) {
-        this(webClientBuilder, mailProperties, false);
+        this(webClientBuilder, mailProperties, false, SendGridMailSender.DEFAULT_SEND_TIMEOUT);
     }
 
     /**
      * @param statusLookupEnabled {@code notifications.email.status-lookup.enabled}: whether a tenant's
      *                            sender may query SendGrid's Email Activity API for delivery status
+     * @param sendTimeout         {@code notifications.email.send-timeout}: how long a tenant's sender
+     *                            waits for SendGrid's answer; checked here, so a bad value stops startup
      */
     @Autowired
     public SendGridMailSenderFactory(WebClient.Builder webClientBuilder, MailProperties mailProperties,
                                      @Value("${notifications.email.status-lookup.enabled:false}")
-                                     boolean statusLookupEnabled) {
+                                     boolean statusLookupEnabled,
+                                     @Value("${notifications.email.send-timeout:30s}") Duration sendTimeout) {
         this.webClientBuilder = webClientBuilder;
         this.mailProperties = mailProperties;
         this.statusLookupEnabled = statusLookupEnabled;
+        this.sendTimeout = SendGridMailSender.requirePositiveSendTimeout(sendTimeout);
     }
 
     @Override
@@ -97,7 +104,7 @@ public class SendGridMailSenderFactory implements EmailSenderFactory {
                         templates.defaultInvitation(),
                         templates.superUserInvitation(),
                         templates.stateAdminInvitation()));
-        return new SendGridMailSender(resolved, webClientBuilder, statusLookupEnabled);
+        return new SendGridMailSender(resolved, webClientBuilder, statusLookupEnabled, sendTimeout);
     }
 
     /**

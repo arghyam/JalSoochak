@@ -2,6 +2,7 @@ package org.arghyam.jalsoochak.message.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.arghyam.jalsoochak.message.channel.provider.EmailDeliveryUnconfirmedException;
 import org.arghyam.jalsoochak.message.channel.provider.EmailSender;
 import org.arghyam.jalsoochak.message.channel.provider.ProviderAcceptance;
 import org.arghyam.jalsoochak.message.channel.provider.TenantChannelProviders;
@@ -126,7 +127,9 @@ public class AccountEmailService {
 
     /**
      * Sends through the tenant's provider, recording the send in the ledger when an entry is given. A
-     * failure is recorded and then rethrown unchanged, so the caller's dead-letter path is untouched.
+     * failure is recorded and then rethrown unchanged, so the caller's dead-letter path is untouched. A
+     * send the provider may still hold is recorded as unconfirmed, not failed: its delivery reports can
+     * still settle the row.
      */
     private ProviderAcceptance dispatch(TenantRef tenant, MailRequest request, LedgerEntry ledgerEntry) {
         EmailSender sender = channelProviders.emailFor(tenant);
@@ -147,6 +150,9 @@ public class AccountEmailService {
                     new MailRequest(request.to(), request.template(), request.templateVariables(), ref.trackingRef()));
             ledger.close(ref, LedgerOutcome.accepted(acceptance));
             return acceptance;
+        } catch (EmailDeliveryUnconfirmedException e) {
+            ledger.close(ref, LedgerOutcome.failed(DispatchStatus.DELIVERY_UNCONFIRMED, "TIMEOUT", e));
+            throw e;
         } catch (RuntimeException e) {
             ledger.close(ref, LedgerOutcome.failed(DispatchStatus.FAILED_DELIVERY, "SEND", e));
             throw e;

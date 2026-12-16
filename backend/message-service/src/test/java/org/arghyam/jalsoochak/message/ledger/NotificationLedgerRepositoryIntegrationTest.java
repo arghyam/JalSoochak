@@ -224,6 +224,50 @@ class NotificationLedgerRepositoryIntegrationTest {
     }
 
     @Test
+    void aReceiptThatBeatsTheCloseIsNotUndoneByIt() {
+        String uuid = open(TENANT, null, null);
+        repository.applyStatus(TENANT, uuid, new DeliveryReceipt(PROVIDER, null, TENANT + ":" + uuid,
+                DeliveryState.DELIVERED, "delivered", null, null, null, new BigDecimal("0.3"), "INR"));
+
+        Optional<LedgerSnapshot> closed = repository.close(TENANT, uuid, new NotificationLedgerRepository.Closing(
+                "DELIVERY_UNCONFIRMED", "NOT_TRACKED", "SEND", null, null, "TimeoutException", "timed out",
+                "tpl", null, null, 30_000, true));
+
+        assertThat(closed).get().satisfies(s -> {
+            assertThat(s.deliveryStatus()).isEqualTo("DELIVERED");
+            assertThat(s.dispatchStatus()).isEqualTo("DELIVERY_UNCONFIRMED");
+            assertThat(s.failureStage()).isEqualTo("SEND");
+            assertThat(s.latencyMs()).isEqualTo(30_000);
+            assertThat(s.dispatchedAt()).isNotNull();
+            assertThat(s.settledAt()).isNotNull();
+            assertThat(s.cost()).isEqualByComparingTo("0.3");
+            assertThat(s.costCurrency()).isEqualTo("INR");
+            assertThat(s.statusVersion()).isEqualTo(2);
+        });
+        assertThat(row(TENANT, uuid)).containsEntry("provider_status", "delivered")
+                .containsEntry("provider_error_code", null)
+                .containsEntry("provider_error_message", null);
+    }
+
+    @Test
+    void aFailureThatBeatsTheCloseKeepsTheProvidersError_whileTheCloseStillRecordsTheSend() {
+        String uuid = open(TENANT, null, null);
+        repository.applyStatus(TENANT, uuid, new DeliveryReceipt(PROVIDER, null, TENANT + ":" + uuid,
+                DeliveryState.FAILED, "ERROR", "131026", "undeliverable", null, null, null));
+
+        repository.close(TENANT, uuid, accepted("msg-race"));
+
+        assertThat(row(TENANT, uuid)).containsEntry("delivery_status", "FAILED")
+                .containsEntry("provider_status", "ERROR")
+                .containsEntry("provider_error_code", "131026")
+                .containsEntry("provider_error_message", "undeliverable")
+                .containsEntry("dispatch_status", "ACCEPTED")
+                .containsEntry("provider_message_id", "msg-race")
+                .containsEntry("template_ref", "tpl")
+                .containsEntry("latency_ms", 120);
+    }
+
+    @Test
     void aProviderMessageIdIsUniquePerProvider() {
         repository.close(TENANT, open(TENANT, null, null), accepted("dup-1"));
         String second = open(TENANT, null, null);

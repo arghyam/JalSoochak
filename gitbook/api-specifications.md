@@ -127,12 +127,9 @@ The endpoints:
 
 ### 9.5 Messaging APIs
 
-* `POST /api/v1/message/notifications` — trigger a notification *(authenticated)*
-* `POST /api/v1/message/events` — publish a raw event to `message-service-topic` *(authenticated)*
-* `POST /api/v1/message/trigger-welcome-message` — send the welcome message to a phone number; called by the chatbot flow (public)
 * `POST /api/v1/message/delivery-receipts/{providerId}` — messaging providers push delivery status here (public; each provider's adapter checks its signature or shared secret)
 
-Nudge and escalation messages are normally produced by the tenant-service schedulers and delivered by the message service via the WhatsApp provider; these endpoints support manual/administrative use.
+The message service has no endpoint that sends a message. Every message starts as a Kafka event, from the tenant-service schedulers or from another service, and the message service delivers it through the configured provider.
 
 ### 9.6 Analytics & Dashboard APIs
 

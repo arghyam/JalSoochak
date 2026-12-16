@@ -110,13 +110,27 @@ public class NotificationLedgerRepository {
                 row.metadataJson());
     }
 
-    /** Records how the send ended and returns the row as it now stands. */
+    /**
+     * Records how the send ended and returns the row as it now stands.
+     *
+     * <p>A provider report can settle the row before the send's own answer comes back — a fast
+     * delivery report that echoes our reference while the send call is still waiting, or timing out.
+     * The report is the provider's final word on delivery, so once {@code delivery_settled_at} is set
+     * the close keeps the report's delivery status, provider status, error and cost, and writes only
+     * what it alone knows: the dispatch outcome, failure stage, provider message id, template,
+     * latency and dispatch time.</p>
+     */
     public Optional<LedgerSnapshot> close(String schema, String uuid, Closing c) {
         String s = checked(schema);
         List<LedgerSnapshot> rows = sendPath.query("UPDATE " + s + ".notification_table SET"
-                        + " dispatch_status = ?, delivery_status = ?, failure_stage = ?, provider_message_id = ?,"
-                        + " provider_status = ?, provider_error_code = ?, provider_error_message = ?,"
-                        + " template_ref = COALESCE(?, template_ref), provider_cost = ?, provider_cost_currency = ?,"
+                        + " dispatch_status = ?, delivery_status = " + unlessSettled("delivery_status") + ","
+                        + " failure_stage = ?, provider_message_id = ?,"
+                        + " provider_status = " + unlessSettled("provider_status") + ","
+                        + " provider_error_code = " + unlessSettled("provider_error_code") + ","
+                        + " provider_error_message = " + unlessSettled("provider_error_message") + ","
+                        + " template_ref = COALESCE(?, template_ref),"
+                        + " provider_cost = " + unlessSettled("provider_cost") + ","
+                        + " provider_cost_currency = " + unlessSettled("provider_cost_currency") + ","
                         + " latency_ms = ?, dispatched_at = CASE WHEN ? THEN NOW() ELSE dispatched_at END,"
                         + " status_updated_at = NOW(), updated_at = NOW(), status_version = status_version + 1"
                         + " WHERE uuid = ? RETURNING " + SNAPSHOT_COLUMNS,
@@ -340,6 +354,11 @@ public class NotificationLedgerRepository {
     private static Instant instant(ResultSet rs, String column) throws SQLException {
         long ms = rs.getLong(column);
         return rs.wasNull() ? null : Instant.ofEpochMilli(ms);
+    }
+
+    /** A {@link #close} assignment that keeps {@code column} once a provider report has settled the row. */
+    private static String unlessSettled(String column) {
+        return "CASE WHEN delivery_settled_at IS NULL THEN ? ELSE " + column + " END";
     }
 
     private static String checked(String schema) {

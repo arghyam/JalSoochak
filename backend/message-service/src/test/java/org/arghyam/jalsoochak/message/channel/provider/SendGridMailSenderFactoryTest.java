@@ -1,5 +1,6 @@
 package org.arghyam.jalsoochak.message.channel.provider;
 
+import java.time.Duration;
 import java.util.Map;
 
 import org.arghyam.jalsoochak.message.config.MailProperties;
@@ -193,6 +194,20 @@ class SendGridMailSenderFactoryTest {
         assertThat(noPlatformSendGrid.create(
                 settings("noreply@mp.gov.in", "MP Jal", null, templates("a")), secrets(TENANT_A_KEY)))
                 .isNotNull();
+    }
+
+    @Test
+    void create_tenantSenderWaitsNoLongerThanTheConfiguredSendTimeout() {
+        wireMockServer.stubFor(post(urlEqualTo(MAIL_SEND_PATH))
+                .willReturn(aResponse().withStatus(202).withFixedDelay(3_000)));
+        SendGridMailSenderFactory impatient = new SendGridMailSenderFactory(
+                WebClient.builder(), platformProperties(), false, Duration.ofMillis(200));
+        EmailSender sender = impatient.create(
+                settings("noreply@mp.gov.in", "MP Jal", null, templates("a")), secrets(TENANT_A_KEY));
+
+        assertThatThrownBy(() -> sender.send(new MailRequest("op@mp.in", MailTemplate.PASSWORD_RESET,
+                Map.of("reset_link", "https://a", "expiry_minutes", 30))))
+                .isInstanceOf(EmailDeliveryUnconfirmedException.class);
     }
 
     @Test

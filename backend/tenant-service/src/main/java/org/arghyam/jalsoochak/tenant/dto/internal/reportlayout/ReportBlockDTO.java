@@ -2,6 +2,7 @@ package org.arghyam.jalsoochak.tenant.dto.internal.reportlayout;
 
 import java.util.Map;
 
+import org.arghyam.jalsoochak.tenant.dto.internal.JsonCopies;
 import org.arghyam.jalsoochak.tenant.enums.reportlayout.ReportRole;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -13,6 +14,6 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record ReportBlockDTO(Map<ReportRole, RoleLayoutDTO> roles) {
     public ReportBlockDTO {
-        roles = Copies.map(roles);
+        roles = JsonCopies.map(roles);
     }
 }

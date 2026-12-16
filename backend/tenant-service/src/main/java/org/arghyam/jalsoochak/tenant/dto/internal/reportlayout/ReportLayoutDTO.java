@@ -2,6 +2,8 @@ package org.arghyam.jalsoochak.tenant.dto.internal.reportlayout;
 
 import java.util.List;
 
+import org.arghyam.jalsoochak.tenant.dto.internal.JsonCopies;
+
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 /**
@@ -13,8 +15,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 public record ReportLayoutDTO(Boolean numberSections, List<HeaderElementDTO> header,
                               List<ReportSectionDTO> sections, List<FooterElementDTO> footer) {
     public ReportLayoutDTO {
-        header = Copies.list(header);
-        sections = Copies.list(sections);
-        footer = Copies.list(footer);
+        header = JsonCopies.list(header);
+        sections = JsonCopies.list(sections);
+        footer = JsonCopies.list(footer);
     }
 }

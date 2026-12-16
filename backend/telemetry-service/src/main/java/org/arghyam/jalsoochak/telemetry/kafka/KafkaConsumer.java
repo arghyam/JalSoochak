@@ -16,23 +16,19 @@ public class KafkaConsumer {
     private final ObjectMapper objectMapper;
     private final TenantConfigRepository tenantConfigRepository;
 
-    @KafkaListener(topics = "common-topic", groupId = "${spring.kafka.consumer.group-id}")
-    public void consume(String message) {
-        log.info("[telemetry-service] Received message from common-topic: {}", message);
-    }
-
+    /** Logs the event type, never the payload. */
     @KafkaListener(topics = "tenant-service-topic", groupId = "${spring.kafka.consumer.group-id}")
     public void consumeTenantServiceEvent(String message) {
-        log.info("[telemetry-service] Received message from tenant-service-topic: {}", message);
         try {
             JsonNode event = objectMapper.readTree(message);
             String eventType = event.path("eventType").asText(null);
+            log.debug("[telemetry-service] Received tenant-service-topic event [eventType={}]", eventType);
             if (!"TENANT_CONFIG_UPDATED".equals(eventType)) {
                 return;
             }
             JsonNode tenantIdNode = event.get("tenantId");
             if (tenantIdNode == null || !tenantIdNode.canConvertToInt()) {
-                log.warn("[telemetry-service] TENANT_CONFIG_UPDATED missing valid tenantId: {}", message);
+                log.warn("[telemetry-service] TENANT_CONFIG_UPDATED missing valid tenantId, skipping");
                 return;
             }
             Integer tenantId = tenantIdNode.asInt();

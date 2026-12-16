@@ -337,6 +337,23 @@ class EventDtoTest {
         }
 
         @Test
+        @DisplayName("toString omits the OTP and the phone number")
+        void toStringOmitsOtpAndPhone() {
+            SendLoginOtpEvent event = SendLoginOtpEvent.builder()
+                    .eventType("SEND_LOGIN_OTP")
+                    .officerPhoneNumber("919876543210")
+                    .otp("482913")
+                    .expiryMinutes(5)
+                    .deliveryChannel("SMS")
+                    .build();
+
+            assertThat(event.toString())
+                    .contains("SEND_LOGIN_OTP")
+                    .doesNotContain("482913")
+                    .doesNotContain("919876543210");
+        }
+
+        @Test
         @DisplayName("contact id is emitted under whatsapp_contact_id and no other key")
         void contactIdEmittedUnderOneKey() {
             SendLoginOtpEvent event = SendLoginOtpEvent.builder()

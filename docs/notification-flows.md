@@ -51,6 +51,7 @@ Sends a WhatsApp nudge to every pump operator who has not submitted a flow readi
 
 - **Due window.** The job is due from its slot on today's IST date until the slot plus `notification-scheduler.grace` (default 15 minutes), which covers a restart or a rolling deploy. A slot missed by more than the grace is skipped for the day.
 - **Once per period.** A due job is claimed with an `INSERT … ON CONFLICT DO NOTHING` into `common_schema.scheduled_job_run_table`, keyed on job type, tenant and period (the IST date). Only the pod whose insert lands runs the job, and it records `SUCCEEDED` or `FAILED` on the row. A failed run, or one left `RUNNING` by a pod that died, is not retried.
+- **Lost publishes.** An event Kafka doesn't accept doesn't fail the run, which is still recorded `SUCCEEDED`. The event is logged at ERROR (`[Kafka] Publish to topic [common-topic] failed`, without its payload) and counted by `spring_kafka_template_seconds_count{result="failure", topic="common-topic"}`; alert on that. With the broker unreachable, a publish holds the job's thread for at most 5 seconds (`max.block.ms`) and is reported failed within 30 more (`delivery.timeout.ms`).
 - **Config changes** reach every pod within a minute, without a restart. A failed config read skips the job for that tick without claiming it; the next tick in the window retries.
 - **Kill switch.** `NOTIFICATION_SCHEDULER_ENABLED=false` stops all four scheduled jobs (nudge, escalation, daily and weekly report) on that pod.
 

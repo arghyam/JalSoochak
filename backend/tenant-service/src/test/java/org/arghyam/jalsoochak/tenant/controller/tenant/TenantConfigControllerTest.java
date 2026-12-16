@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import org.arghyam.jalsoochak.tenant.dto.internal.ConfigValueDTO;
+import org.arghyam.jalsoochak.tenant.dto.internal.DashboardLayoutConfigDTO;
 import org.arghyam.jalsoochak.tenant.dto.internal.SimpleConfigValueDTO;
 import org.arghyam.jalsoochak.tenant.dto.request.SetTenantConfigRequestDTO;
 import org.arghyam.jalsoochak.tenant.dto.response.TenantConfigResponseDTO;
@@ -227,7 +228,8 @@ class TenantConfigControllerTest {
                 if (keys == null) return false;
                 // Must contain all public keys
                 boolean hasPublicKeys = keys.contains(TenantConfigKeyEnum.AVERAGE_MEMBERS_PER_HOUSEHOLD)
-                        && keys.contains(TenantConfigKeyEnum.WATER_NORM);
+                        && keys.contains(TenantConfigKeyEnum.WATER_NORM)
+                        && keys.contains(TenantConfigKeyEnum.DASHBOARD_LAYOUT);
                 // Must NOT contain managed-value keys (stored value is an internal detail)
                 boolean hasNoManagedKeys = !keys.contains(TenantConfigKeyEnum.TENANT_LOGO);
                 // Must NOT contain sensitive keys
@@ -236,6 +238,32 @@ class TenantConfigControllerTest {
                         && !keys.contains(TenantConfigKeyEnum.WHATSAPP_MESSAGE_TEMPLATES);
                 return hasPublicKeys && hasNoManagedKeys && hasNoSensitiveKeys;
             }));
+        }
+
+        @Test
+        @DisplayName("Serves DASHBOARD_LAYOUT as stored: widget options kept, absent fields left out")
+        void getPublicTenantConfigs_ServesDashboardLayout() throws Exception {
+            Integer tenantId = 1;
+            DashboardLayoutConfigDTO layout = objectMapper.readValue("""
+                    {"version": 1, "levels": {
+                      "LGD_1": {"rows": [{"columns": 1, "widgets": [
+                        {"type": "KPI_SUMMARY", "options": {"kpis": ["REGULARITY", "QUANTITY_LPCD"]}}]}]},
+                      "LGD_2": {"useDefault": true}}}
+                    """, DashboardLayoutConfigDTO.class);
+            Map<TenantConfigKeyEnum, ConfigValueDTO> configs = new HashMap<>();
+            configs.put(TenantConfigKeyEnum.DASHBOARD_LAYOUT, layout);
+            when(tenantManagementService.getTenantConfigs(eq(tenantId), any())).thenReturn(
+                    TenantConfigResponseDTO.builder().tenantId(tenantId).configs(configs).build());
+
+            String layoutPath = "$.data.configs.DASHBOARD_LAYOUT";
+            mockMvc.perform(get("/api/v1/tenants/{tenantId}/config/public", tenantId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath(layoutPath + ".version").value(1))
+                    .andExpect(jsonPath(layoutPath + ".levels.LGD_1.rows[0].widgets[0].type").value("KPI_SUMMARY"))
+                    .andExpect(jsonPath(layoutPath + ".levels.LGD_1.rows[0].widgets[0].options.kpis[1]")
+                            .value("QUANTITY_LPCD"))
+                    .andExpect(jsonPath(layoutPath + ".levels.LGD_2.useDefault").value(true))
+                    .andExpect(jsonPath(layoutPath + ".levels.LGD_2.rows").doesNotExist());
         }
 
         @Test
