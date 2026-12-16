@@ -172,7 +172,9 @@ Known gap: the partner API can't report a meter replacement. `POST /readings` ne
 one, and only the WhatsApp meter-change flow writes `METER_REPLACED`. Under `ENFORCE`, a new meter's
 first lower reading on a scheme with no WhatsApp meter change is refused, and so is every later one,
 because the old meter's total stays the baseline. Until there is an API or officer way to record a
-replacement, the only way in is to switch the tenant to `AUDIT` until the reading is stored.
+replacement, the only way in is to switch the tenant to `AUDIT` until that reading is a baseline, which
+is from the next day on: another reading on its own day is still judged against the old meter's total.
+A later correction of that reading needs `AUDIT` again, since it is judged on the reading's own day.
 
 **Metric.** Counter `reading_below_previous` (`reading_below_previous_total` on `/actuator/prometheus`),
 tagged `mode`, `channel`, `path` and `outcome`: `accepted`, `no_baseline`, `skipped`, `would_reject`
