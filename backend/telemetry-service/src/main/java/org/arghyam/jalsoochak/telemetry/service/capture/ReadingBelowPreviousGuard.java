@@ -76,6 +76,11 @@ public class ReadingBelowPreviousGuard {
             this.tag = tag;
         }
 
+        /** A correction of a stored reading, whose refusal analytics must not count as a submission. */
+        boolean isCorrection() {
+            return this == WHATSAPP_UPDATE_PREVIOUS || this == API_CORRECTION;
+        }
+
         public String tag() {
             return tag;
         }
@@ -206,13 +211,16 @@ public class ReadingBelowPreviousGuard {
      * the duplicate-image path.
      */
     private void recordAnomaly(ProposedReading reading, TelemetryConfirmedReadingSnapshot baseline) {
+        String reason = reading.path().isCorrection()
+                ? AnomalyConstants.REASON_READING_LESS_THAN_PREVIOUS_CORRECTION_REJECTED
+                : AnomalyConstants.REASON_READING_LESS_THAN_PREVIOUS;
         telemetryTenantRepository.createTenantAnomalyRecord(
                 reading.schemaName(),
                 TenantAnomalyRecord.builder()
                         .userId(reading.operatorId())
                         .schemeId(reading.schemeId())
                         .type(AnomalyConstants.TYPE_READING_LESS_THAN_PREVIOUS)
-                        .reason(AnomalyConstants.REASON_READING_LESS_THAN_PREVIOUS)
+                        .reason(reason)
                         .status(AnomalyConstants.STATUS_OPEN)
                         .aiReading(reading.aiReading())
                         .aiConfidencePercentage(reading.aiConfidencePercentage())
@@ -234,7 +242,7 @@ public class ReadingBelowPreviousGuard {
                 baseline.confirmedReading(),
                 baseline.createdAt(),
                 0,
-                AnomalyConstants.REASON_READING_LESS_THAN_PREVIOUS,
+                reason,
                 AnomalyConstants.STATUS_OPEN,
                 UUID.randomUUID().toString(),
                 null,

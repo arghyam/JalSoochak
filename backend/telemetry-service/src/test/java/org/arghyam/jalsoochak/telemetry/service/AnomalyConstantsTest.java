@@ -88,7 +88,24 @@ class AnomalyConstantsTest {
             return Stream.concat(
                     supplyReasons(),
                     Stream.of(AnomalyConstants.REASON_LOCATION_MISMATCH,
-                            AnomalyConstants.REASON_NO_METER_DETECTED));
+                            AnomalyConstants.REASON_NO_METER_DETECTED,
+                            AnomalyConstants.REASON_READING_LESS_THAN_PREVIOUS,
+                            AnomalyConstants.REASON_READING_LESS_THAN_PREVIOUS_CORRECTION_REJECTED));
+        }
+
+        @Test
+        @DisplayName("the below-previous submission reason is the text analytics matches")
+        void readingLessThanPrevious() {
+            assertThat(AnomalyConstants.REASON_READING_LESS_THAN_PREVIOUS)
+                    .isEqualTo("Submitted reading is less than previous confirmed reading.");
+        }
+
+        @Test
+        @DisplayName("a refused below-previous correction says the stored reading still stands")
+        void readingLessThanPreviousCorrectionRejected() {
+            assertThat(AnomalyConstants.REASON_READING_LESS_THAN_PREVIOUS_CORRECTION_REJECTED)
+                    .isEqualTo("Correction rejected: less than previous confirmed reading. "
+                            + "The stored reading is unchanged.");
         }
 
         @Test

@@ -277,6 +277,26 @@ class ReadingBelowPreviousGuardTest {
             assertThat(count("ENFORCE", "rejected")).isEqualTo(1);
         }
 
+        @ParameterizedTest
+        @EnumSource(Path.class)
+        @DisplayName("a refused correction files its own reason, so analytics doesn't count it as a submission")
+        void enforce_reasonTellsCorrectionsFromSubmissions(Path path) {
+            mode(Mode.ENFORCE);
+            baseline(BASELINE);
+            String expected = path == Path.API_CORRECTION || path == Path.WHATSAPP_UPDATE_PREVIOUS
+                    ? AnomalyConstants.REASON_READING_LESS_THAN_PREVIOUS_CORRECTION_REJECTED
+                    : AnomalyConstants.REASON_READING_LESS_THAN_PREVIOUS;
+
+            guard.check(reading("950").path(path).build());
+
+            ArgumentCaptor<TenantAnomalyRecord> anomaly = ArgumentCaptor.forClass(TenantAnomalyRecord.class);
+            verify(telemetryTenantRepository).createTenantAnomalyRecord(eq(SCHEMA), anomaly.capture());
+            assertThat(anomaly.getValue().reason()).isEqualTo(expected);
+            verify(telemetryEventPublisher).publishAnomalyRecorded(
+                    any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                    eq(expected), any(), any(), any(), any());
+        }
+
         @Test
         @DisplayName("the baseline is the last reading before the day on the same register, less the corrected row")
         void baselineLookup_usesRegisterDayAndExcludedRow() {

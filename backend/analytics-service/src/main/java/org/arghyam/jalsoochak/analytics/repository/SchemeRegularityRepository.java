@@ -246,15 +246,18 @@ public class SchemeRegularityRepository {
      * submission that arrived but left no {@code fact_meter_reading_table} row — an image that was rejected,
      * or a reading telemetry quarantined as an implausible supply (stored there, never published).
      *
-     * <p>A refused correction raises the same {@code IMPLAUSIBLE_WATER_SUPPLY} type, so the quarantine is
-     * matched on its submission reason as well: a correction is not a submission, and its anomaly is dated
-     * when the correction was made, not for the day it corrects. The reason mirrors
-     * {@code AnomalyConstants.REASON_IMPLAUSIBLE_SUPPLY_SUBMITTED} in telemetry-service.
+     * <p>A refused correction raises the same {@code IMPLAUSIBLE_WATER_SUPPLY} or
+     * {@code READING_LESS_THAN_PREVIOUS} type, so those two are matched on their submission reason as well:
+     * a correction is not a submission, and its anomaly is dated when the correction was made, not for the
+     * day it corrects. The reasons mirror {@code AnomalyConstants.REASON_IMPLAUSIBLE_SUPPLY_SUBMITTED} and
+     * {@code REASON_READING_LESS_THAN_PREVIOUS} in telemetry-service.
      */
     private static final String REPORTED_ANOMALY_PREDICATE = """
-            (a.type IN ('DUPLICATE_IMAGE_SUBMISSION','UNREADABLE_IMAGE','NO_METER_DETECTED','READING_LESS_THAN_PREVIOUS')
+            (a.type IN ('DUPLICATE_IMAGE_SUBMISSION','UNREADABLE_IMAGE','NO_METER_DETECTED')
                            OR (a.type = 'IMPLAUSIBLE_WATER_SUPPLY'
-                               AND a.reason = 'Submitted reading implies an implausible daily water supply for this scheme.'))""";
+                               AND a.reason = 'Submitted reading implies an implausible daily water supply for this scheme.')
+                           OR (a.type = 'READING_LESS_THAN_PREVIOUS'
+                               AND a.reason = 'Submitted reading is less than previous confirmed reading.'))""";
 
     /**
      * Tie-break that reduces a scheme's {@code dim_scheme_table} rows to the one canonical row a dashboard

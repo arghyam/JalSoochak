@@ -100,11 +100,23 @@ public final class AnomalyConstants {
             "Reading submitted outside the scheme boundary.";
 
     /**
-     * READING-BELOW-PREVIOUS. Fixed text so {@code anomaly_table.reason} stays groupable: the submitted
-     * value and its baseline are in {@code overridden_reading} and {@code previous_reading}.
+     * READING-BELOW-PREVIOUS, a refused submission. Fixed text so {@code anomaly_table.reason} stays
+     * groupable: the submitted value and its baseline are in {@code overridden_reading} and
+     * {@code previous_reading}.
+     *
+     * <p>analytics-service matches this exact text (SchemeRegularityRepository.REPORTED_ANOMALY_PREDICATE)
+     * to count the day as reported on the continuous-schemes API, apart from the refused corrections
+     * below. Change both together, or refused submissions stop counting.
      */
     public static final String REASON_READING_LESS_THAN_PREVIOUS =
             "Submitted reading is less than previous confirmed reading.";
+
+    /**
+     * READING-BELOW-PREVIOUS, a refused correction (partner {@code PUT} or WhatsApp update-previous). The
+     * stored reading stands; a correction is not a submission, so analytics doesn't count its day.
+     */
+    public static final String REASON_READING_LESS_THAN_PREVIOUS_CORRECTION_REJECTED =
+            "Correction rejected: less than previous confirmed reading. The stored reading is unchanged.";
 
     /** NO-METER. Fixed text so {@code anomaly_table.reason} stays groupable. */
     public static final String REASON_NO_METER_DETECTED =

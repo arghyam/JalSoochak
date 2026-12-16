@@ -115,6 +115,12 @@ tenant's mode:
 | `AUDIT` | Accepted, then logged (WARN `reading_below_previous_would_reject`) and counted. No anomaly is recorded, so dashboards don't move. |
 | `ENFORCE` | Rejected; nothing is stored. A `READING_LESS_THAN_PREVIOUS` anomaly is written with no `flow_reading_id`, `ANOMALY_RECORDED` is published with a fresh correlation id, and WARN `reading_below_previous_rejected` is logged. |
 
+The anomaly's `reason` says what was refused. A submission's is `Submitted reading is less than previous
+confirmed reading.`, which the continuous-schemes count and list treat as a reported day (it is matched
+on that exact text in analytics' `SchemeRegularityRepository`). A correction (`whatsapp_update_previous`,
+`api_correction`) gets `Correction rejected: less than previous confirmed reading. The stored reading is
+unchanged.`, which doesn't count: the stored reading stands, and a correction is not a submission.
+
 **Configuration.** The mode is the tenant's `TENANT_READING_BELOW_PREVIOUS_CHECK`, else the system's
 `READING_BELOW_PREVIOUS_CHECK` (tenant 0), else `OFF`. Both take `{"value":"AUDIT"}` and are written
 through `PUT /api/v1/tenants/{id}/config` and `PUT /api/v1/system/config` (Super User); tenant-service

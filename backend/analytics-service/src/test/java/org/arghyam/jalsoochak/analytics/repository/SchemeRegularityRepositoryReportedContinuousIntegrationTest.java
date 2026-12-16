@@ -78,6 +78,11 @@ class SchemeRegularityRepositoryReportedContinuousIntegrationTest {
             "Correction rejected: implies an implausible daily water supply. The published reading is unchanged.";
     private static final String CORRECTION_REFUSED_OVER_QUARANTINED =
             "Correction rejected: implies an implausible daily water supply. The reading remains quarantined.";
+    /** AnomalyConstants.REASON_READING_LESS_THAN_PREVIOUS*. */
+    private static final String BELOW_PREVIOUS_SUBMISSION =
+            "Submitted reading is less than previous confirmed reading.";
+    private static final String BELOW_PREVIOUS_CORRECTION_REFUSED =
+            "Correction rejected: less than previous confirmed reading. The stored reading is unchanged.";
 
     @BeforeEach
     void setUp() {
@@ -96,8 +101,8 @@ class SchemeRegularityRepositoryReportedContinuousIntegrationTest {
                 """);
         seedTenantAndLgd();
         seedDepartment();
-        seedSchemes(10, 20, 30, 40, 50, 60, 70, 80);
-        seedUserAndMappings(10, 20, 30, 40, 50, 60, 70, 80);
+        seedSchemes(10, 20, 30, 40, 50, 60, 70, 80, 90, 100);
+        seedUserAndMappings(10, 20, 30, 40, 50, 60, 70, 80, 90, 100);
 
         // New definition: continuous = reported on AT LEAST ONE day in the range. Each scheme qualifies
         // (or not) via exactly one lever so the branches stay independently covered.
@@ -119,14 +124,19 @@ class SchemeRegularityRepositoryReportedContinuousIntegrationTest {
         // submission -> NOT continuous
         anomaly(70, "IMPLAUSIBLE_WATER_SUPPLY", CORRECTION_REFUSED_OVER_PUBLISHED, "2026-01-02 06:00:00");
         anomaly(80, "IMPLAUSIBLE_WATER_SUPPLY", CORRECTION_REFUSED_OVER_QUARANTINED, "2026-01-02 06:00:00");
+        // Scheme 90: ONLY a submission refused as below the previous reading -> continuous via lever B.
+        // Scheme 100: ONLY a correction refused for the same reason -> NOT continuous
+        anomaly(90, "READING_LESS_THAN_PREVIOUS", BELOW_PREVIOUS_SUBMISSION, "2026-01-02 06:00:00");
+        anomaly(100, "READING_LESS_THAN_PREVIOUS", BELOW_PREVIOUS_CORRECTION_REFUSED, "2026-01-02 06:00:00");
     }
 
     @Test
     void reportedContinuousCount_countsReadingsAndRejectsAndAttempts_atLeastOneDay() {
         long count = repository.getContinuousSchemeCountByLgd(TENANT, LGD, D1, D3);
         // 10 (reading), 20 (reject on IST day 3), 30 (attempt day 3), 50 (0-supply reading still reports),
-        // 60 (quarantined reading) => 5. 40 (no reported days) and 70, 80 (refused corrections) are excluded.
-        assertThat(count).isEqualTo(5L);
+        // 60 (quarantined reading), 90 (refused submission) => 6. 40 (no reported days) and 70, 80, 100
+        // (refused corrections) are excluded.
+        assertThat(count).isEqualTo(6L);
     }
 
     @Test
@@ -136,14 +146,14 @@ class SchemeRegularityRepositoryReportedContinuousIntegrationTest {
         List<Integer> ids = rows.stream()
                 .map(SchemeRegularityRepository.ContinuousSchemeRow::schemeId)
                 .collect(Collectors.toList());
-        assertThat(ids).containsExactlyInAnyOrder(10, 20, 30, 50, 60);
+        assertThat(ids).containsExactlyInAnyOrder(10, 20, 30, 50, 60, 90);
     }
 
     @Test
     void reportedContinuousCount_byDepartment_matchesLgdDefinition() {
-        // Department scope now uses the same reported_events levers A/B/C as LGD -> same 5 schemes.
+        // Department scope now uses the same reported_events levers A/B/C as LGD -> same 6 schemes.
         long count = repository.getContinuousSchemeCountByDepartment(TENANT, DEPARTMENT, D1, D3);
-        assertThat(count).isEqualTo(5L);
+        assertThat(count).isEqualTo(6L);
     }
 
     @Test
@@ -152,14 +162,14 @@ class SchemeRegularityRepositoryReportedContinuousIntegrationTest {
                 .stream()
                 .map(SchemeRegularityRepository.ContinuousSchemeRow::schemeId)
                 .collect(Collectors.toList());
-        assertThat(ids).containsExactlyInAnyOrder(10, 20, 30, 50, 60);
+        assertThat(ids).containsExactlyInAnyOrder(10, 20, 30, 50, 60, 90);
     }
 
     @Test
     void reportedContinuousCount_byUser_matchesLgdDefinition() {
-        // User scope now uses the same reported_events levers A/B/C as LGD -> same 5 schemes.
+        // User scope now uses the same reported_events levers A/B/C as LGD -> same 6 schemes.
         long count = repository.getContinuousSchemeCountByUserSchemes(TENANT, USER, D1, D3);
-        assertThat(count).isEqualTo(5L);
+        assertThat(count).isEqualTo(6L);
     }
 
     @Test
@@ -168,7 +178,7 @@ class SchemeRegularityRepositoryReportedContinuousIntegrationTest {
                 .stream()
                 .map(SchemeRegularityRepository.ContinuousSchemeRow::schemeId)
                 .collect(Collectors.toList());
-        assertThat(ids).containsExactlyInAnyOrder(10, 20, 30, 50, 60);
+        assertThat(ids).containsExactlyInAnyOrder(10, 20, 30, 50, 60, 90);
     }
 
     // ---- seed helpers ----
