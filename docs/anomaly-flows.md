@@ -124,8 +124,10 @@ unchanged.`, which doesn't count: the stored reading stands, and a correction is
 **Configuration.** The mode is the tenant's `TENANT_READING_BELOW_PREVIOUS_CHECK`, else the system's
 `READING_BELOW_PREVIOUS_CHECK` (tenant 0), else `OFF`. Both take `{"value":"AUDIT"}` and are written
 through `PUT /api/v1/tenants/{id}/config` and `PUT /api/v1/system/config` (Super User); tenant-service
-refuses an unknown mode. A tenant change applies to the next reading (`TENANT_CONFIG_UPDATED` clears
-telemetry's cache); a system change applies once `telemetry.cache.tenant-config.ttl-ms` (2 min) expires.
+refuses an unknown mode. A change is not a cutover: each telemetry replica caches the config for up to
+`telemetry.cache.tenant-config.ttl-ms` (2 min) and judges readings by the old mode until then.
+`TENANT_CONFIG_UPDATED` clears the cache only on the one replica that consumes it (replicas share a
+consumer group), so allow the full TTL after a tenant or system change before relying on the new mode.
 A stored value telemetry can't read means `OFF`, logged at WARN, and never falls back to the system's.
 
 **Baseline.** The latest confirmed, non-quarantined, non-zero reading on the same scheme, channel and
