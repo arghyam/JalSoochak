@@ -168,6 +168,12 @@ too-high lenient reading blocks the scheme's later readings until an officer cor
 Known gap: a meter change the operator reported but never sent a reading for stores their localized
 reason, not `METER_REPLACED`, so it isn't detected and the old meter stays the baseline.
 
+Known gap: the partner API can't report a meter replacement. `POST /readings` never marks a reading as
+one, and only the WhatsApp meter-change flow writes `METER_REPLACED`. Under `ENFORCE`, a new meter's
+first lower reading on a scheme with no WhatsApp meter change is refused, and so is every later one,
+because the old meter's total stays the baseline. Until there is an API or officer way to record a
+replacement, the only way in is to switch the tenant to `AUDIT` until the reading is stored.
+
 **Metric.** Counter `reading_below_previous` (`reading_below_previous_total` on `/actuator/prometheus`),
 tagged `mode`, `channel`, `path` and `outcome`: `accepted`, `no_baseline`, `skipped`, `would_reject`
 (AUDIT) or `rejected` (ENFORCE). Nothing is counted under `OFF` or on a channel that isn't checked.
@@ -175,7 +181,8 @@ tagged `mode`, `channel`, `path` and `outcome`: `accepted`, `no_baseline`, `skip
 **Rollout.** Deploy tenant-service, then telemetry-service; with neither key set, nothing changes. Run a
 tenant on `AUDIT` for about a week and review its `would_reject` lines, which name the scheme, operator
 and both values. Correct each too-high earlier reading, then switch to `ENFORCE`. Roll back by writing
-`OFF`.
+`OFF`. Fixing old values doesn't cover future meter replacements, so keep a tenant whose schemes report
+only through the partner API on `AUDIT` (see the known gap above).
 
 #### Duplicate image submission
 
