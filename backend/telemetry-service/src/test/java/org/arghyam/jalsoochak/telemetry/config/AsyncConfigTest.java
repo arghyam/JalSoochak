@@ -12,7 +12,10 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -99,6 +102,19 @@ class AsyncConfigTest {
     }
 
     @Test
+    @DisplayName("a Kafka publish counted as queue_full still runs if the drain shuts the pool down meanwhile")
+    void kafkaPublisherRunsAQueueFullTaskEvenIfShutDownMeanwhile() {
+        ThreadPoolTaskExecutor pool = initialised(config.kafkaPublisherExecutor(meterRegistry));
+        AtomicBoolean ran = new AtomicBoolean();
+
+        pool.getThreadPoolExecutor().getRejectedExecutionHandler()
+                .rejectedExecution(() -> ran.set(true), shutDownAfterFirstCheck());
+
+        assertThat(ran).isTrue();
+        assertThat(rejected(AsyncConfig.KAFKA_PUBLISHER_EXECUTOR, "queue_full")).isEqualTo(1.0);
+    }
+
+    @Test
     @DisplayName("the drain lifecycle drains WhatsApp sync before the Kafka publisher, whose events it queues")
     void drainsWhatsAppSyncBeforeKafkaPublisher() throws InterruptedException {
         ThreadPoolTaskExecutor whatsAppSync = initialised(config.whatsAppSyncExecutor(meterRegistry));
@@ -151,6 +167,18 @@ class AsyncConfigTest {
         for (int i = 0; i < capacity; i++) {
             pool.execute(() -> await(release));
         }
+    }
+
+    /** Reports running at the first check and shut down after it, as when the drain shuts it down in between. */
+    private static ThreadPoolExecutor shutDownAfterFirstCheck() {
+        return new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>()) {
+            private final AtomicInteger checks = new AtomicInteger();
+
+            @Override
+            public boolean isShutdown() {
+                return checks.getAndIncrement() > 0;
+            }
+        };
     }
 
     private double rejected(String executor, String reason) {

@@ -25,15 +25,20 @@ public class AsyncConfig {
     /** A full queue rejects the image, so the webhook answers an error and the flow takes its error branch. */
     @Bean(name = WHATSAPP_SYNC_EXECUTOR)
     public ThreadPoolTaskExecutor whatsAppSyncExecutor(MeterRegistry meterRegistry) {
+        RejectedExecutionHandler abort = new ThreadPoolExecutor.AbortPolicy();
         return executor("whatsapp-sync-", 200, new CountingRejectedExecutionHandler(
-                WHATSAPP_SYNC_EXECUTOR, new ThreadPoolExecutor.AbortPolicy(), meterRegistry));
+                WHATSAPP_SYNC_EXECUTOR, abort, abort, meterRegistry));
     }
 
-    /** A full queue publishes on the caller's thread, bounded by the producer's max.block.ms, rather than drop the event. */
+    /**
+     * A full queue publishes on the caller's thread, bounded by the producer's max.block.ms, rather than drop
+     * the event. Once drained, the executor drops it.
+     */
     @Bean(name = KAFKA_PUBLISHER_EXECUTOR)
     public ThreadPoolTaskExecutor kafkaPublisherExecutor(MeterRegistry meterRegistry) {
-        return executor("kafka-pub-", 500, new CountingRejectedExecutionHandler(
-                KAFKA_PUBLISHER_EXECUTOR, new ThreadPoolExecutor.CallerRunsPolicy(), meterRegistry));
+        return executor("kafka-pub-", 500, new CountingRejectedExecutionHandler(KAFKA_PUBLISHER_EXECUTOR,
+                CountingRejectedExecutionHandler.RUN_ON_CALLER, new ThreadPoolExecutor.DiscardPolicy(),
+                meterRegistry));
     }
 
     /** WhatsApp sync drains first: its tasks publish their events through the Kafka executor. */

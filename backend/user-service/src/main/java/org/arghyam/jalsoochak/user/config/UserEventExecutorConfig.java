@@ -10,7 +10,6 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.time.Duration;
 import java.util.concurrent.RejectedExecutionHandler;
-import java.util.concurrent.ThreadPoolExecutor;
 
 @Slf4j
 @Configuration
@@ -52,17 +51,17 @@ public class UserEventExecutorConfig {
     private static RejectedExecutionHandler countThenRunOnCaller(MeterRegistry meterRegistry) {
         Counter queueFull = rejectedCounter(meterRegistry, "queue_full");
         Counter shutdown = rejectedCounter(meterRegistry, "shutdown");
-        RejectedExecutionHandler callerRuns = new ThreadPoolExecutor.CallerRunsPolicy();
         return (task, pool) -> {
             if (pool.isShutdown()) {
                 shutdown.increment();
                 log.error("{} is shut down; onboarding events dropped", USER_EVENT_EXECUTOR);
-            } else {
-                queueFull.increment();
-                log.warn("{} is full (active={}, queued={}); publishing on the caller's thread",
-                        USER_EVENT_EXECUTOR, pool.getActiveCount(), pool.getQueue().size());
+                return;
             }
-            callerRuns.rejectedExecution(task, pool);
+            queueFull.increment();
+            log.warn("{} is full (active={}, queued={}); publishing on the caller's thread",
+                    USER_EVENT_EXECUTOR, pool.getActiveCount(), pool.getQueue().size());
+            // Not CallerRunsPolicy: it checks shutdown again, and would drop a task counted as queue_full.
+            task.run();
         };
     }
 

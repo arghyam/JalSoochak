@@ -9,6 +9,8 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -69,6 +71,19 @@ class UserEventExecutorConfigTest {
     }
 
     @Test
+    @DisplayName("a task counted as queue_full still runs if the drain shuts the pool down meanwhile")
+    void queueFullTaskRunsEvenIfShutDownMeanwhile() {
+        pool.initialize();
+        AtomicBoolean ran = new AtomicBoolean();
+
+        pool.getThreadPoolExecutor().getRejectedExecutionHandler()
+                .rejectedExecution(() -> ran.set(true), shutDownAfterFirstCheck());
+
+        assertThat(ran).isTrue();
+        assertThat(rejected("queue_full")).isEqualTo(1.0);
+    }
+
+    @Test
     @DisplayName("closing the context runs the queued events before the executor shuts down")
     void closingTheContextRunsQueuedEvents() {
         AtomicInteger published = new AtomicInteger();
@@ -87,6 +102,18 @@ class UserEventExecutorConfigTest {
         }
 
         assertThat(published).hasValue(50);
+    }
+
+    /** Reports running at the first check and shut down after it, as when the drain shuts it down in between. */
+    private static ThreadPoolExecutor shutDownAfterFirstCheck() {
+        return new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>()) {
+            private final AtomicInteger checks = new AtomicInteger();
+
+            @Override
+            public boolean isShutdown() {
+                return checks.getAndIncrement() > 0;
+            }
+        };
     }
 
     private double rejected(String reason) {
