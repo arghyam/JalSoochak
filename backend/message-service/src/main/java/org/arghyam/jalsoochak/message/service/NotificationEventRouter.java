@@ -166,6 +166,9 @@ public class NotificationEventRouter {
     /** Any query string on a report URL — stripped before the URL is logged. */
     private static final String URL_QUERY_SUFFIX = "\\?.*$";
 
+    /** A report key's random UUID folder (ReportPublisher) — masked before the URL is logged. */
+    private static final String URL_RANDOM_FOLDER = "/\\p{XDigit}{8}(?:-\\p{XDigit}{4}){3}-\\p{XDigit}{12}(?=/)";
+
     @PostConstruct
     void validateBaseUrl() {
         if (baseUrl.contains("localhost") || baseUrl.contains("127.0.0.1")) {
@@ -1563,9 +1566,12 @@ public class NotificationEventRouter {
         return stage == WhatsAppSendStage.TIMEOUT || stage == WhatsAppSendStage.SEND_NO_MESSAGE_ID;
     }
 
-    /** A report URL with any query string stripped, so a signature never reaches a log line. */
+    /**
+     * A report URL without its query string or its key's random folder: either one lets anyone with the
+     * URL read the report, so neither reaches a log line.
+     */
     private static String loggableUrl(String url) {
-        return url.replaceFirst(URL_QUERY_SUFFIX, "");
+        return url.replaceFirst(URL_QUERY_SUFFIX, "").replaceAll(URL_RANDOM_FOLDER, "/***");
     }
 
     /**

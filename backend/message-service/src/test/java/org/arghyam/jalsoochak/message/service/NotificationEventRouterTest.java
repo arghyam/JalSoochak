@@ -1762,6 +1762,27 @@ class NotificationEventRouterTest {
         assertThat(sent).containsPattern("result=SENT role=SECTION_OFFICER tenant=1 officer=500");
     }
 
+    /** The random folder in a report's key is all that keeps an anonymously readable report private. */
+    @Test
+    void handleDailyReport_sentLineOmitsTheReportKeysRandomFolder() throws Exception {
+        stubOfficerContact(12345L, "enc-title", null);
+        when(piiEncryptionService.safeDecrypt("enc-title")).thenReturn("Binod Nimoli");
+        when(dailyReportPdfService.generate(any(), eq(500L), eq("Binod Nimoli"), eq("SECTION_OFFICER"), any(), anyList(), anyList()))
+                .thenAnswer(inv -> reportPdf("daily_report_x.pdf"));
+        when(objectStorageService.publicUrl(anyString(), anyString())).thenReturn(URI.create(
+                "https://storage.example.org/SO/2026-07-19/0b9d2f4e-1c3a-4b5d-8e6f-7a8b9c0d1e2f/daily_report_x.pdf"
+                        + "?X-Amz-Signature=abc"));
+        when(whatsAppChannel.sendDailyReport(anyLong(), anyString(), anyString(), any(), any()))
+                .thenReturn(acceptedSend());
+
+        String sent = captureRouterLog(DAILY_REPORT_JSON, "result=SENT");
+
+        assertThat(sent)
+                .contains("https://storage.example.org/SO/2026-07-19/***/daily_report_x.pdf")
+                .doesNotContain("0b9d2f4e")
+                .doesNotContain("X-Amz-Signature");
+    }
+
     /**
      * The 20 Aug 2026 incident collapsed every cause into one FAILED_DELIVERY token. The stage says
      * which half of the handoff broke, and the provider's own error key comes with it.

@@ -63,8 +63,8 @@ All services share one PostgreSQL server, so their Hikari pools share its `max_c
 Σ (maxPool × replicas)  +  largest (maxPool × (surge + terminating))  +  spare  ≤  max_connections − superuser_reserved_connections
 ```
 
-- **surge:** the extra pods a rolling update runs next to the old ones (Kubernetes' default `maxSurge` of 25%
-  rounds up to 1 pod).
+- **surge:** the extra pods a rolling update runs next to the old ones. Kubernetes' default `maxSurge` of 25%
+  rounds up, to `ceil(replicas × 0.25)`: 1 pod for 1–4 replicas.
 - **terminating:** old pods still shutting down. Kubernetes doesn't count them against `maxSurge`, and each
   keeps its pool until it exits (up to the grace period). Within one rollout, at most `replicas − 1` when
   `maxSurge` is at least 1, so 0 with one replica: the surge pod already covers the old and new pair. With
@@ -96,10 +96,13 @@ With one replica per service and PostgreSQL's defaults (`max_connections` 100, 3
   the formula.
 - **Old pods count at their own pool size.** The first rollout of these sizes, and a rollback past them, runs
   old pods with the old maxima: user 50, analytics 30, and Hikari's default 10 for telemetry, scheme, message
-  and anomaly. Check the formula with those values first. If it doesn't fit, replace them without overlap
-  (the `Recreate` strategy), or cap the old pods with `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE`. Capping pods
-  that are already running is itself a rollout, during which they keep their old pool, so it too needs
-  `Recreate` or room for that overlap.
+  and anomaly. Those total 130, which is over the budget before the rollout starts, and replacing services
+  without overlap doesn't make each step fit: with only user-service replaced, it's 95 + 10 spare = 105 > 97.
+  - **First rollout:** raise `max_connections` for the transition until the formula holds with the old pools
+    (130 + 10 spare, plus 15 for a rolling update's surge pod), or use `Recreate` for every service, user-service and analytics first, at low
+    traffic. The total then never exceeds today's, and fits once those two run the new sizes (80 + 10 spare).
+  - **Rollback:** set `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE` to the new size in the rollback itself, so the
+    old version starts with the new pool.
 - **PgBouncer needs session mode.** tenant, user, analytics and anomaly set session state through
   `connection-init-sql` (`search_path`, `statement_timeout`). Transaction mode would drop that state, unless it
   moves to `ALTER ROLE … SET`.
@@ -165,6 +168,9 @@ token in the clear on every scrape. `token_url` must be HTTPS too: it carries th
 
 - **Service mesh with mTLS:** the services' listener stays as it is.
 - **`server.ssl` on the services:** add `scheme: https` with a `tls_config.ca_file` to the job (never
-  `insecure_skip_verify`). This moves every caller to HTTPS, not just Prometheus. In the same rollout, switch
-  api-gateway's `*_SERVICE_URI` upstreams to `https://` and make the gateway trust the CA, or its routes fail.
-  HTTP health probes need `scheme: HTTPS` too.
+  `insecure_skip_verify`). This moves every caller to HTTPS, not just Prometheus, and api-gateway's single
+  `*_SERVICE_URI` can't reach both old HTTP and new HTTPS pods during a rolling update. So switch each service
+  blue/green: run the HTTPS version as a separate Deployment and Service, and once it's ready, point the
+  gateway's URI at it with `https://` and the CA trusted. Then remove the HTTP one. To roll back, point the URI
+  back. The second copy counts as that service's surge in the connection formula. HTTP health probes need
+  `scheme: HTTPS` too.
