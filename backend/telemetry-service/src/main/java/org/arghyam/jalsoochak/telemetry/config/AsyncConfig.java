@@ -58,6 +58,9 @@ public class AsyncConfig {
         executor.setRejectedExecutionHandler(rejectionHandler);
         // Keep taking tasks while in-flight requests finish; asyncExecutorDrain then drains the queue.
         executor.setAcceptTasksAfterContextClose(true);
+        // Stopping an executor first stops the drain that depends on it, so the default phase
+        // (Integer.MAX_VALUE) would drain before the web drain.
+        executor.setPhase(ExecutorDrainLifecycle.PHASE);
         return executor;
     }
 }

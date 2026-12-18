@@ -36,6 +36,9 @@ public class UserEventExecutorConfig {
         executor.setRejectedExecutionHandler(countThenRunOnCaller(meterRegistry));
         // Keep taking tasks while in-flight requests finish; userEventExecutorDrain then drains the queue.
         executor.setAcceptTasksAfterContextClose(true);
+        // Stopping an executor first stops the drain that depends on it, so the default phase
+        // (Integer.MAX_VALUE) would drain before the web drain.
+        executor.setPhase(ExecutorDrainLifecycle.PHASE);
         return executor;
     }
 
