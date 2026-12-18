@@ -66,8 +66,9 @@ All services share one PostgreSQL server, so their Hikari pools share its `max_c
 - **surge:** the extra pods a rolling update runs next to the old ones (Kubernetes' default `maxSurge` of 25%
   rounds up to 1 pod).
 - **terminating:** old pods still shutting down. Kubernetes doesn't count them against `maxSurge`, and each
-  keeps its pool until it exits (up to the grace period). Within one rollout, at most `replicas − 1`, so 0
-  with one replica.
+  keeps its pool until it exits (up to the grace period). Within one rollout, at most `replicas − 1` when
+  `maxSurge` is at least 1, so 0 with one replica: the surge pod already covers the old and new pair. With
+  `maxSurge: 0`, each old pod terminates while its replacement starts, so count `replicas`.
 - **spare:** every other client of the server: psql sessions, the `tenant-service-db` Flyway job, exporters.
 
 | Service   | Max pool | Min idle | Leak detection | What draws on the pool                                                                           |
@@ -154,8 +155,16 @@ config:
     token_url: <KEYCLOAK_ISSUER_URI>/protocol/openid-connect/token
 ```
 
+**The token isn't limited to metrics.** None of the six services checks the audience, so all of them
+authenticate it, and it passes any endpoint that requires only a login, such as anomaly-service's
+`GET /api/v1/anomalies`. Give the client's service account no application roles, and guard its secret like
+any service credential.
+
 **Encrypt the scrape.** The services serve plain HTTP, Prometheus's default scheme, so this job alone sends the
-token in the clear on every scrape. All six services authenticate it, since none checks the audience. Run the
-scrape inside a service mesh with mTLS, or enable `server.ssl` on the services and add `scheme: https` with a
-`tls_config.ca_file` to the job (never `insecure_skip_verify`). `token_url` must be HTTPS too: it carries the
-client secret.
+token in the clear on every scrape. `token_url` must be HTTPS too: it carries the client secret. Either:
+
+- **Service mesh with mTLS:** the services' listener stays as it is.
+- **`server.ssl` on the services:** add `scheme: https` with a `tls_config.ca_file` to the job (never
+  `insecure_skip_verify`). This moves every caller to HTTPS, not just Prometheus. In the same rollout, switch
+  api-gateway's `*_SERVICE_URI` upstreams to `https://` and make the gateway trust the CA, or its routes fail.
+  HTTP health probes need `scheme: HTTPS` too.
