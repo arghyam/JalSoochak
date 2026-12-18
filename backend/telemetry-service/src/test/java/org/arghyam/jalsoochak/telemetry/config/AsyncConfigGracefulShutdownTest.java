@@ -41,26 +41,31 @@ class AsyncConfigGracefulShutdownTest {
                         "--server.port=0", "--server.shutdown=graceful",
                         "--spring.lifecycle.timeout-per-shutdown-phase=10s");
         Probe probe = context.getBean(Probe.class);
-        MeterRegistry meterRegistry = context.getBean(MeterRegistry.class);
-        ThreadPoolExecutor whatsAppSync = context.getBean(AsyncConfig.WHATSAPP_SYNC_EXECUTOR,
-                ThreadPoolTaskExecutor.class).getThreadPoolExecutor();
-        int port = ((WebServerApplicationContext) context).getWebServer().getPort();
+        try {
+            MeterRegistry meterRegistry = context.getBean(MeterRegistry.class);
+            ThreadPoolExecutor whatsAppSync = context.getBean(AsyncConfig.WHATSAPP_SYNC_EXECUTOR,
+                    ThreadPoolTaskExecutor.class).getThreadPoolExecutor();
+            int port = ((WebServerApplicationContext) context).getWebServer().getPort();
 
-        CompletableFuture<HttpResponse<Void>> response = HttpClient.newHttpClient().sendAsync(
-                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/submit")).build(),
-                HttpResponse.BodyHandlers.discarding());
-        assertThat(probe.inFlight.await(5, TimeUnit.SECONDS)).isTrue();
+            CompletableFuture<HttpResponse<Void>> response = HttpClient.newHttpClient().sendAsync(
+                    HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/submit")).build(),
+                    HttpResponse.BodyHandlers.discarding());
+            assertThat(probe.inFlight.await(5, TimeUnit.SECONDS)).isTrue();
 
-        CompletableFuture<Void> closed = CompletableFuture.runAsync(context::close);
-        // A drain that runs before the web drain shuts the pools down at once; give it the time to.
-        awaitShutdown(whatsAppSync, 1_000);
-        probe.release.countDown();
-        closed.get(30, TimeUnit.SECONDS);
+            CompletableFuture<Void> closed = CompletableFuture.runAsync(context::close);
+            // A drain that runs before the web drain shuts the pools down at once; give it the time to.
+            awaitShutdown(whatsAppSync, 1_000);
+            probe.release.countDown();
+            closed.get(30, TimeUnit.SECONDS);
 
-        assertThat(response.get(5, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
-        assertThat(probe.ran.getCount()).isZero();
-        assertThat(meterRegistry.find(CountingRejectedExecutionHandler.METRIC).tag("reason", "shutdown")
-                .counters()).allSatisfy(counter -> assertThat(counter.count()).isZero());
+            assertThat(response.get(5, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
+            assertThat(probe.ran.getCount()).isZero();
+            assertThat(meterRegistry.find(CountingRejectedExecutionHandler.METRIC).tag("reason", "shutdown")
+                    .counters()).allSatisfy(counter -> assertThat(counter.count()).isZero());
+        } finally {
+            probe.release.countDown();
+            context.close();
+        }
     }
 
     private static void awaitShutdown(ThreadPoolExecutor pool, long timeoutMillis) throws InterruptedException {

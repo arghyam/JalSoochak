@@ -46,7 +46,9 @@ are normally instant but can each take up to 15s: telemetry's Kafka listener fin
 - `reason="queue_full"` means the executor is saturated:
   - **`kafkaPublisherExecutor` and `userEventExecutor`:** the caller's thread publishes the event itself, so
     the task isn't dropped, but the request is slower: each send can block for up to the producer's
-    `max.block.ms`. Delivery is still best-effort. A send that fails is only logged (ERROR
+    `max.block.ms` (60s). For `userEventExecutor` the caller is an upload whose chunk has already committed,
+    and one task is a language re-check and up to 20 sends, so a broker outage can hold the upload, and its
+    database connection, for minutes. Delivery is still best-effort. A send that fails is only logged (ERROR
     `[kafka:publish] FAILED`), so alert on that log as well as on this counter.
   - **`whatsAppSyncExecutor`:** the image is rejected, so the chatbot webhook answers 500 and the flow takes
     its error branch.
@@ -64,7 +66,8 @@ All services share one PostgreSQL server, so their Hikari pools share its `max_c
 - **surge:** the extra pods a rolling update runs next to the old ones (Kubernetes' default `maxSurge` of 25%
   rounds up to 1 pod).
 - **terminating:** old pods still shutting down. Kubernetes doesn't count them against `maxSurge`, and each
-  keeps its pool until it exits (up to the grace period). At most `replicas − 1`, so 0 with one replica.
+  keeps its pool until it exits (up to the grace period). Within one rollout, at most `replicas − 1`, so 0
+  with one replica.
 - **spare:** every other client of the server: psql sessions, the `tenant-service-db` Flyway job, exporters.
 
 | Service   | Max pool | Min idle | Leak detection | What draws on the pool                                                                           |
@@ -85,12 +88,17 @@ With one replica per service and PostgreSQL's defaults (`max_connections` 100, 3
 
 - **Roll out one service at a time.** The formula allows one service's surge. If every service rolls out at once
   with full pools, the total can reach 138.
+- **Wait for terminating pods to exit.** Start the next rollout or rollback, of any service, only once the
+  previous one's old pods are gone. A pod left terminating from an earlier rollout still holds its pool, and
+  the formula doesn't count it.
 - **Every replica adds its whole pool.** Before adding replicas, raise `max_connections` or shrink pools to fit
   the formula.
 - **Old pods count at their own pool size.** The first rollout of these sizes, and a rollback past them, runs
   old pods with the old maxima: user 50, analytics 30, and Hikari's default 10 for telemetry, scheme, message
-  and anomaly. Check the formula with those values first. If it doesn't fit, cap the old pods with
-  `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE`, or replace them without overlap (the `Recreate` strategy).
+  and anomaly. Check the formula with those values first. If it doesn't fit, replace them without overlap
+  (the `Recreate` strategy), or cap the old pods with `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE`. Capping pods
+  that are already running is itself a rollout, during which they keep their old pool, so it too needs
+  `Recreate` or room for that overlap.
 - **PgBouncer needs session mode.** tenant, user, analytics and anomaly set session state through
   `connection-init-sql` (`search_path`, `statement_timeout`). Transaction mode would drop that state, unless it
   moves to `ALTER ROLE … SET`.
@@ -132,12 +140,14 @@ gateway denies `/<service>/actuator/**`. telemetry serves it without authenticat
 scheme, anomaly and analytics answer 401 without a Keycloak bearer token. The local stack's
 `backend/logger/prometheus/prometheus.yml` sends none, so those six fail to scrape there.
 
-Give Prometheus a client-credentials client in the realm, and keep its secret in a mounted file, never in the
+Give Prometheus a client-credentials client in the realm, and add an `oauth2` block to each of those six
+scrape jobs, keeping the job's targets or service discovery. Keep the secret in a mounted file, never in the
 config:
 
 ```yaml
 - job_name: user-service
   metrics_path: /actuator/prometheus
+  # the job's existing static_configs or kubernetes_sd_configs, unchanged
   oauth2:
     client_id: prometheus
     client_secret_file: /etc/prometheus/secrets/keycloak-client-secret

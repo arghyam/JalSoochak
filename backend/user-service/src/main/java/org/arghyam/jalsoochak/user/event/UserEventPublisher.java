@@ -87,7 +87,7 @@ public class UserEventPublisher {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    // Never block the request thread on Kafka metadata/broker availability.
+                    // Off the request thread, unless the executor is full: then it runs here, after the commit.
                     CompletableFuture.runAsync(publish, publishExecutor)
                             .exceptionally(ex -> {
                                 log.error("Async user event publish failed (best-effort): {}", ex.getMessage(), ex);
