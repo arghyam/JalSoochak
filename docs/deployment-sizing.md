@@ -19,10 +19,15 @@ On SIGTERM, every service shuts down in this order:
 
    Tasks still queued when an executor's timeout runs out are abandoned, and running tasks are interrupted.
    The service logs a WARN with the count.
-3. **Producer close.** Spring Kafka closes its producer, which flushes the buffered events.
+3. **Producer close.** Spring Kafka closes its producer, which waits up to 30s (its default close timeout)
+   for the buffered events to reach the broker.
 
-**Worst case:** 28s for telemetry (15 + 8 + 5) and 25s for user-service (15 + 10). Both fit Kubernetes'
-default `terminationGracePeriodSeconds` of 30s. Step 3 is quick only while the broker is reachable.
+**Worst case:** steps 1 and 2 take up to 28s for telemetry (15 + 8 + 5) and 25s for user-service (15 + 10),
+which leaves 2s and 5s of Kubernetes' default 30s `terminationGracePeriodSeconds` for step 3. That is enough
+while the broker is reachable. If it isn't, the pod is killed during step 3 and the buffered events are lost:
+a drained executor has handed its events to the producer, which doesn't mean Kafka has them. Two other phases
+are normally instant but can each take up to 15s: telemetry's Kafka listener finishing its current record
+(before step 1), and user-service's scheduler finishing a running OTP cleanup (before step 2).
 
 **Requirements:**
 
@@ -39,8 +44,10 @@ default `terminationGracePeriodSeconds` of 30s. Step 3 is quick only while the b
 `executor_rejected_total{name, reason}` counts the tasks an executor turned away.
 
 - `reason="queue_full"` means the executor is saturated:
-  - **`kafkaPublisherExecutor` and `userEventExecutor`:** the caller's thread publishes the event itself. No
-    event is lost, but the request is slower. telemetry's wait is bounded by the producer's `max.block.ms`.
+  - **`kafkaPublisherExecutor` and `userEventExecutor`:** the caller's thread publishes the event itself, so
+    the task isn't dropped, but the request is slower: each send can block for up to the producer's
+    `max.block.ms`. Delivery is still best-effort. A send that fails is only logged (ERROR
+    `[kafka:publish] FAILED`), so alert on that log as well as on this counter.
   - **`whatsAppSyncExecutor`:** the image is rejected, so the chatbot webhook answers 500 and the flow takes
     its error branch.
 - `reason="shutdown"` means a task arrived after its executor was drained, and that task was lost. Alert on
@@ -51,11 +58,13 @@ default `terminationGracePeriodSeconds` of 30s. Step 3 is quick only while the b
 All services share one PostgreSQL server, so their Hikari pools share its `max_connections`. They must fit:
 
 ```text
-Σ (maxPool × replicas)  +  largest (maxPool × surge)  +  spare  ≤  max_connections − superuser_reserved_connections
+Σ (maxPool × replicas)  +  largest (maxPool × (surge + terminating))  +  spare  ≤  max_connections − superuser_reserved_connections
 ```
 
 - **surge:** the extra pods a rolling update runs next to the old ones (Kubernetes' default `maxSurge` of 25%
   rounds up to 1 pod).
+- **terminating:** old pods still shutting down. Kubernetes doesn't count them against `maxSurge`, and each
+  keeps its pool until it exits (up to the grace period). At most `replicas − 1`, so 0 with one replica.
 - **spare:** every other client of the server: psql sessions, the `tenant-service-db` Flyway job, exporters.
 
 | Service   | Max pool | Min idle | Leak detection | What draws on the pool                                                                           |
@@ -78,6 +87,10 @@ With one replica per service and PostgreSQL's defaults (`max_connections` 100, 3
   with full pools, the total can reach 138.
 - **Every replica adds its whole pool.** Before adding replicas, raise `max_connections` or shrink pools to fit
   the formula.
+- **Old pods count at their own pool size.** The first rollout of these sizes, and a rollback past them, runs
+  old pods with the old maxima: user 50, analytics 30, and Hikari's default 10 for telemetry, scheme, message
+  and anomaly. Check the formula with those values first. If it doesn't fit, cap the old pods with
+  `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE`, or replace them without overlap (the `Recreate` strategy).
 - **PgBouncer needs session mode.** tenant, user, analytics and anomaly set session state through
   `connection-init-sql` (`search_path`, `statement_timeout`). Transaction mode would drop that state, unless it
   moves to `ALTER ROLE … SET`.
@@ -111,3 +124,22 @@ When `JAVA_OPTS` is unset, `build/maven/start.sh` starts every service with
   service can claim 75% of the host.
 - **Setting `JAVA_OPTS` replaces the default entirely.** Include `-XX:+ExitOnOutOfMemoryError` in it.
 - **Size limits from `jvm_memory_used_bytes{area="heap"}`** on `/actuator/prometheus`, under real load.
+
+## Scraping metrics
+
+The metrics in this guide come from `/actuator/prometheus`, which Prometheus must scrape on the pods: the
+gateway denies `/<service>/actuator/**`. telemetry serves it without authentication; tenant, user, message,
+scheme, anomaly and analytics answer 401 without a Keycloak bearer token. The local stack's
+`backend/logger/prometheus/prometheus.yml` sends none, so those six fail to scrape there.
+
+Give Prometheus a client-credentials client in the realm, and keep its secret in a mounted file, never in the
+config:
+
+```yaml
+- job_name: user-service
+  metrics_path: /actuator/prometheus
+  oauth2:
+    client_id: prometheus
+    client_secret_file: /etc/prometheus/secrets/keycloak-client-secret
+    token_url: <KEYCLOAK_ISSUER_URI>/protocol/openid-connect/token
+```
