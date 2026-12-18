@@ -1,26 +1,24 @@
 package org.arghyam.jalsoochak.user.event;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.arghyam.jalsoochak.user.config.UserEventExecutorConfig;
 import org.arghyam.jalsoochak.user.kafka.KafkaProducer;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import jakarta.annotation.PreDestroy;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.function.UnaryOperator;
 import java.util.List;
 import java.util.Objects;
 
 @Component
-@RequiredArgsConstructor
 @Slf4j
 public class UserEventPublisher {
 
@@ -33,11 +31,12 @@ public class UserEventPublisher {
     private static final int MAX_PHONES_PER_EVENT = 100;
 
     private final KafkaProducer kafkaProducer;
-    private final ExecutorService publishExecutor = Executors.newFixedThreadPool(4);
+    private final Executor publishExecutor;
 
-    @PreDestroy
-    public void shutdown() {
-        publishExecutor.shutdown();
+    public UserEventPublisher(KafkaProducer kafkaProducer,
+                              @Qualifier(UserEventExecutorConfig.USER_EVENT_EXECUTOR) Executor publishExecutor) {
+        this.kafkaProducer = kafkaProducer;
+        this.publishExecutor = publishExecutor;
     }
 
     /**
@@ -88,7 +87,7 @@ public class UserEventPublisher {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    // Never block the request thread on Kafka metadata/broker availability.
+                    // Off the request thread, unless the executor is full: then it runs here, after the commit.
                     CompletableFuture.runAsync(publish, publishExecutor)
                             .exceptionally(ex -> {
                                 log.error("Async user event publish failed (best-effort): {}", ex.getMessage(), ex);

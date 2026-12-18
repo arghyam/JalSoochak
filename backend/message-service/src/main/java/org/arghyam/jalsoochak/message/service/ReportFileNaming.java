@@ -17,6 +17,9 @@ import java.time.LocalDate;
  * weekly-water-reports/SDO/2026-07-13_to_2026-07-19/weekly_water_report_SUB_DIVISIONAL_OFFICER_5521_2026-07-13_to_2026-07-19.pdf
  * </pre>
  *
+ * <p>These keys are guessable, so {@code ReportPublisher} stores each upload under a random folder before
+ * the filename ({@code SO/2026-07-19/<uuid>/<filename>}).</p>
+ *
  * <p>{@code officerUserId} is the discriminator rather than the officer's name: names collide, the
  * buckets are shared across every officer in every tenant, and a collision would overwrite one
  * officer's report with another's — handing the second officer the first one's scheme list and Jal

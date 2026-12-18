@@ -1,7 +1,8 @@
 #!/bin/sh
 
+# Heap follows the container's memory limit; see docs/deployment-sizing.md.
 if [ -z "${JAVA_OPTS}" ]; then
-    export JAVA_OPTS="-Xmx64m -Xms64m"
+    export JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
 fi
 
 java_debug_args=""

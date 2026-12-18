@@ -463,13 +463,14 @@ All WhatsApp provider and storage properties can be overridden via environment v
 > reports in `DOCUMENT` mode) against `storage.delivery.public-base-url` when the delivery store is enabled
 > and `storage.public-base-url` otherwise; links (daily or weekly reports in `LINK` mode) always against
 > `storage.public-base-url`.
-> Grant anonymous read on the bucket (`mc anonymous set download <alias>/escalation-reports`) and
-> verify from outside the network with
-> `curl -sSI https://jalsoochak.jjmbrain.in/minio/escalation-reports/<file>.pdf` before enabling
-> delivery — a public hostname with a private bucket trades Meta's 403 for the store's.
+> Grant anonymous read on the bucket (`mc anonymous set download <alias>/escalation-reports`; never
+> `public`, which also allows listing) and verify from outside the network with
+> `curl -sSI https://jalsoochak.jjmbrain.in/minio/escalation-reports/<uuid>/<file>.pdf` before enabling
+> delivery — a public hostname with a private bucket trades Meta's 403 for the store's. Every report is
+> stored under a random `<uuid>/` folder before its filename, since the rest of the key is guessable.
 
 > **External delivery store (`storage.delivery.*`).** For a deployment whose store of record Meta cannot
-> download from, such as a State Data Centre. The store of record keeps every report under its usual key.
+> download from, such as a State Data Centre. The store of record keeps every report under its own random key.
 > A report sent as a document (every escalation, and a daily or weekly report in its `DOCUMENT` mode) is also
 > copied to the delivery store as `<record bucket>/<random UUID>/<file>.pdf`, and that copy's URL is
 > what the provider registers and Meta fetches. Link sends keep the store-of-record URL their approved

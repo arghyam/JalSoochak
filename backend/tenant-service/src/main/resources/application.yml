@@ -1,10 +1,13 @@
 server:
   port: 8081
+  shutdown: graceful
 
 app:
   single-tenant-mode: ${SINGLE_TENANT_MODE:false}
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 15s # fits a 30s grace period: docs/deployment-sizing.md
   config:
     import: optional:file:./tenant-service/.env[.properties],optional:file:.env[.properties]
 
@@ -17,6 +20,7 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
+      # Sized within the shared database's connection budget: docs/deployment-sizing.md
       maximum-pool-size: 10
       minimum-idle: 2
       connection-timeout: 30000

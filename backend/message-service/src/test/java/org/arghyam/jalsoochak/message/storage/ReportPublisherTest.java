@@ -29,6 +29,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.matches;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -44,12 +45,14 @@ class ReportPublisherTest {
     private static final byte[] PDF_BYTES = "%PDF-1.4 test".getBytes(StandardCharsets.US_ASCII);
     private static final String BUCKET = "daily-water-reports";
     private static final String KEY = "SO/2026-07-19/daily_water_report_SECTION_OFFICER_21343_2026-07-19.pdf";
-    private static final String RECORD_URL = "https://sdc.example.org/minio/" + BUCKET + "/" + KEY;
+    private static final String RECORD_BASE = "https://sdc.example.org/minio/";
     private static final String DELIVERY_BUCKET = "jalsoochak-report-delivery";
+    private static final String UUID_V4 = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+    private static final String FILENAME_PATTERN = "daily_water_report_SECTION_OFFICER_21343_2026-07-19\\.pdf";
+    /** {@code <key's folder>/<random UUID>/<filename>}. */
+    private static final String RECORD_KEY_PATTERN = "SO/2026-07-19/" + UUID_V4 + "/" + FILENAME_PATTERN;
     /** {@code <record bucket>/<random UUID>/<filename>}. */
-    private static final String DELIVERY_KEY_PATTERN =
-            BUCKET + "/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
-                    + "/daily_water_report_SECTION_OFFICER_21343_2026-07-19\\.pdf";
+    private static final String DELIVERY_KEY_PATTERN = BUCKET + "/" + UUID_V4 + "/" + FILENAME_PATTERN;
 
     @Mock ObjectStorageService recordStore;
     @Mock ObjectStorageService deliveryStore;
@@ -62,6 +65,18 @@ class ReportPublisherTest {
     @BeforeEach
     void setUp() throws Exception {
         pdf = Files.write(tempDir.resolve("report.pdf"), PDF_BYTES);
+    }
+
+    private void stubRecordUrls() {
+        when(recordStore.publicUrl(eq(BUCKET), anyString()))
+                .thenAnswer(inv -> URI.create(RECORD_BASE + BUCKET + "/" + inv.getArgument(1, String.class)));
+    }
+
+    private String uploadedRecordKey() {
+        ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
+        verify(recordStore).upload(eq(BUCKET), key.capture(), any(InputStream.class),
+                eq((long) PDF_BYTES.length), eq("application/pdf"));
+        return key.getValue();
     }
 
     @Nested
@@ -77,14 +92,36 @@ class ReportPublisherTest {
         @EnumSource(ReportDeliveryMode.class)
         @DisplayName("every mode is stored in the record bucket, created if missing, and gets the record URL")
         void everyModeGetsTheRecordUrl(ReportDeliveryMode mode) throws Exception {
-            when(recordStore.publicUrl(BUCKET, KEY)).thenReturn(URI.create(RECORD_URL));
+            stubRecordUrls();
 
             String url = publisher().publish(pdf, BUCKET, KEY, mode);
 
-            assertThat(url).isEqualTo(RECORD_URL);
             verify(recordStore).ensureBucket(BUCKET);
-            verify(recordStore).upload(eq(BUCKET), eq(KEY), any(InputStream.class),
-                    eq((long) PDF_BYTES.length), eq("application/pdf"));
+            String recordKey = uploadedRecordKey();
+            assertThat(recordKey).matches(RECORD_KEY_PATTERN);
+            assertThat(url).isEqualTo(RECORD_BASE + BUCKET + "/" + recordKey);
+        }
+
+        /** The officer id and date in the key are guessable; the random folder is what keeps the PII out of reach. */
+        @Test
+        @DisplayName("each upload gets its own random folder, so a report's URL cannot be derived from its key")
+        void eachUploadGetsItsOwnRandomFolder() throws Exception {
+            stubRecordUrls();
+
+            String first = publisher().publish(pdf, BUCKET, KEY, ReportDeliveryMode.LINK);
+            String second = publisher().publish(pdf, BUCKET, KEY, ReportDeliveryMode.LINK);
+
+            assertThat(first).isNotEqualTo(second);
+        }
+
+        @Test
+        @DisplayName("a key with no folder gets the random folder at the bucket root")
+        void flatKeyGetsARootRandomFolder() throws Exception {
+            stubRecordUrls();
+
+            publisher().publish(pdf, BUCKET, "escalation_L1_Officer_2026-07-19-corr.pdf", null);
+
+            assertThat(uploadedRecordKey()).matches(UUID_V4 + "/escalation_L1_Officer_2026-07-19-corr\\.pdf");
         }
 
         @Test
@@ -117,8 +154,7 @@ class ReportPublisherTest {
             String url = publisher.publish(pdf, BUCKET, KEY, ReportDeliveryMode.DOCUMENT);
 
             verify(recordStore).ensureBucket(BUCKET);
-            verify(recordStore).upload(eq(BUCKET), eq(KEY), any(InputStream.class),
-                    eq((long) PDF_BYTES.length), eq("application/pdf"));
+            assertThat(uploadedRecordKey()).matches(RECORD_KEY_PATTERN);
             ArgumentCaptor<String> deliveryKey = ArgumentCaptor.forClass(String.class);
             verify(deliveryStore).upload(eq(DELIVERY_BUCKET), deliveryKey.capture(), any(InputStream.class),
                     eq((long) PDF_BYTES.length), eq("application/pdf"));
@@ -176,12 +212,13 @@ class ReportPublisherTest {
         @EnumSource(value = ReportDeliveryMode.class, names = "LINK")
         @DisplayName("a link, or no send at all, is stored in the record store only and gets the record URL")
         void linkGetsTheRecordUrl(ReportDeliveryMode mode) throws Exception {
-            when(recordStore.publicUrl(BUCKET, KEY)).thenReturn(URI.create(RECORD_URL));
+            stubRecordUrls();
 
             String url = publisher.publish(pdf, BUCKET, KEY, mode);
 
-            assertThat(url).isEqualTo(RECORD_URL);
-            verify(recordStore).upload(eq(BUCKET), eq(KEY), any(InputStream.class), anyLong(), anyString());
+            verify(recordStore).upload(eq(BUCKET), matches(RECORD_KEY_PATTERN), any(InputStream.class),
+                    anyLong(), anyString());
+            assertThat(url).startsWith(RECORD_BASE + BUCKET + "/").matches(".*/" + RECORD_KEY_PATTERN);
             verifyNoInteractions(deliveryStore);
         }
 
