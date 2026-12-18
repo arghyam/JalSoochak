@@ -153,3 +153,9 @@ config:
     client_secret_file: /etc/prometheus/secrets/keycloak-client-secret
     token_url: <KEYCLOAK_ISSUER_URI>/protocol/openid-connect/token
 ```
+
+**Encrypt the scrape.** The services serve plain HTTP, Prometheus's default scheme, so this job alone sends the
+token in the clear on every scrape. All six services authenticate it, since none checks the audience. Run the
+scrape inside a service mesh with mTLS, or enable `server.ssl` on the services and add `scheme: https` with a
+`tls_config.ca_file` to the job (never `insecure_skip_verify`). `token_url` must be HTTPS too: it carries the
+client secret.
