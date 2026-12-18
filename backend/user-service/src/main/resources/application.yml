@@ -1,10 +1,13 @@
 server:
   port: 8082
+  shutdown: graceful
 
 app:
   single-tenant-mode: ${SINGLE_TENANT_MODE:false}
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 15s # fits a 30s grace period: docs/deployment-sizing.md
   config:
     import: "optional:file:.env[.properties],optional:file:user-service/.env[.properties]"
   application:

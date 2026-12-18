@@ -1,6 +1,9 @@
 server:
   port: 8762
+  shutdown: graceful
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 15s # fits a 30s grace period: docs/deployment-sizing.md
   application:
     name: service-discovery
 

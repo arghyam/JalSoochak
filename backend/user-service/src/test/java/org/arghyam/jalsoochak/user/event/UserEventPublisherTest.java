@@ -39,7 +39,7 @@ class UserEventPublisherTest {
 
     @BeforeEach
     void setUp() {
-        publisher = new UserEventPublisher(kafkaProducer);
+        publisher = new UserEventPublisher(kafkaProducer, Runnable::run);
     }
 
     // --- publishWelcomeMessages ---
@@ -335,6 +335,23 @@ class UserEventPublisherTest {
                     .forEach(TransactionSynchronization::afterCommit);
 
             // Now events should be published asynchronously
+            assertThat(awaitPublished("mp", 2)).extracting(PumpOperatorMessagingEvent::getEventType)
+                    .containsExactly("UPDATE_USER_LANGUAGE", "SEND_WELCOME_MESSAGE");
+        }
+
+        @Test
+        @DisplayName("publishes on the injected executor, not the committing thread")
+        void publishesOnTheInjectedExecutor() {
+            when(kafkaProducer.publishJson(eq(UserEventPublisher.COMMON_TOPIC), eq("mp"), any())).thenReturn(true);
+            List<Runnable> queued = new ArrayList<>();
+            UserEventPublisher queuing = new UserEventPublisher(kafkaProducer, queued::add);
+
+            queuing.publishPumpOperatorOnboardedAfterCommit("mp", 1, "en",
+                    List.of("91XXXXXXXXX1"), KEEP_ALL, List.of("91XXXXXXXXX1"));
+
+            verifyNoInteractions(kafkaProducer);
+            assertThat(queued).hasSize(1);
+            queued.get(0).run();
             assertThat(awaitPublished("mp", 2)).extracting(PumpOperatorMessagingEvent::getEventType)
                     .containsExactly("UPDATE_USER_LANGUAGE", "SEND_WELCOME_MESSAGE");
         }

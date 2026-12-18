@@ -3,8 +3,11 @@ app:
 
 server:
   port: 8086
+  shutdown: graceful
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 15s # fits a 30s grace period: docs/deployment-sizing.md
   config:
     import: optional:file:./scheme-service/.env[.properties],optional:file:.env[.properties]
 

@@ -1,11 +1,14 @@
 server:
   port: 8087
+  shutdown: graceful
   compression:
     enabled: true
     mime-types: application/json,application/*+json,text/plain,text/html,text/xml,application/xml
     min-response-size: 1024
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 15s # fits a 30s grace period: docs/deployment-sizing.md
   application:
     name: analytics-service
 

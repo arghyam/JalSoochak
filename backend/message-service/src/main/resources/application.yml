@@ -1,5 +1,6 @@
 server:
   port: 8085
+  shutdown: graceful
 
 springdoc:
   swagger-ui:
@@ -15,6 +16,8 @@ springdoc:
     path: /v3/api-docs
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 15s # fits a 30s grace period: docs/deployment-sizing.md
   application:
     name: message-service
 
