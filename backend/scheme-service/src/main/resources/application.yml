@@ -18,6 +18,12 @@ spring:
     url: ${SPRING_DATASOURCE_URL}
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      # Sized within the shared database's connection budget: docs/deployment-sizing.md
+      maximum-pool-size: 6
+      minimum-idle: 2
+      # State sync holds one connection for its whole reconcile transaction.
+      leak-detection-threshold: 600000
 
   jpa:
     hibernate:

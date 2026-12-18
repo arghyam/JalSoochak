@@ -17,6 +17,10 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
+      # Sized within the shared database's connection budget: docs/deployment-sizing.md
+      maximum-pool-size: 2
+      minimum-idle: 1
+      leak-detection-threshold: 30000
       initialization-fail-timeout: -1
       connection-init-sql: SET search_path TO analytics_schema, public
 
