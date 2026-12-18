@@ -17,6 +17,10 @@ import java.util.UUID;
  * report sent as a WhatsApp document is also copied there, because Meta downloads a document
  * itself and some deployments' store of record is out of its reach. See
  * {@code StorageProperties.Delivery}.
+ *
+ * <p>Both stores are read without credentials and the PDFs carry names and phone numbers, while the
+ * caller's key is built from an officer id or name and a date. So every upload, in either store, sits
+ * under a random UUID folder: that segment, not the key, is what keeps a report from being found.
  */
 @Slf4j
 public class ReportPublisher implements AutoCloseable {
@@ -51,8 +55,9 @@ public class ReportPublisher implements AutoCloseable {
     }
 
     /**
-     * Uploads {@code pdf} to the store of record at {@code bucket}/{@code objectKey}, creating the
-     * bucket first if it is missing, and returns the URL to send.
+     * Uploads {@code pdf} to the store of record in {@code bucket}, under {@code objectKey} with a
+     * random folder before its filename ({@code SO/2026-07-19/<uuid>/daily_….pdf}), creating the bucket
+     * first if it is missing, and returns the URL to send. A retry stores a new object.
      *
      * <p>For a {@link ReportDeliveryMode#DOCUMENT} send with a delivery store configured, the PDF is
      * copied there too and the copy's URL is returned. Otherwise the store-of-record URL is returned:
@@ -66,14 +71,15 @@ public class ReportPublisher implements AutoCloseable {
      *         the bucket check or the upload
      */
     public String publish(Path pdf, String bucket, String objectKey, ReportDeliveryMode mode) throws IOException {
+        String recordKey = recordKey(objectKey);
         recordStore.ensureBucket(bucket);
-        upload(recordStore, pdf, bucket, objectKey);
+        upload(recordStore, pdf, bucket, recordKey);
         if (mode != ReportDeliveryMode.DOCUMENT || deliveryStore == null) {
-            return recordStore.publicUrl(bucket, objectKey).toString();
+            return recordStore.publicUrl(bucket, recordKey).toString();
         }
         String deliveryKey = deliveryKey(bucket, objectKey);
         upload(deliveryStore, pdf, deliveryBucket, deliveryKey);
-        log.debug("[Storage] Staged {}/{} for document delivery as {}/{}", bucket, objectKey, deliveryBucket, deliveryKey);
+        log.debug("[Storage] Staged {}/{} for document delivery as {}/{}", bucket, recordKey, deliveryBucket, deliveryKey);
         return deliveryStore.publicUrl(deliveryBucket, deliveryKey).toString();
     }
 
@@ -85,12 +91,19 @@ public class ReportPublisher implements AutoCloseable {
     }
 
     /**
+     * {@code <objectKey's folder>/<random UUID>/<filename>}, e.g.
+     * {@code SO/2026-07-19/0b9d…/daily_water_report_SECTION_OFFICER_21343_2026-07-19.pdf}. The caller's
+     * folders are kept so the store can still be browsed by role and date.
+     */
+    private static String recordKey(String objectKey) {
+        int slash = objectKey.lastIndexOf('/');
+        return objectKey.substring(0, slash + 1) + UUID.randomUUID() + "/" + objectKey.substring(slash + 1);
+    }
+
+    /**
      * {@code <bucket>/<random UUID>/<filename>}, e.g.
-     * {@code daily-water-reports/0b9d…/daily_water_report_SECTION_OFFICER_21343_2026-07-19.pdf}.
-     *
-     * <p>The store-of-record key is built from an officer id and a date, so anyone can guess it. The
-     * copy can be read without credentials and carries phone numbers, so the random segment is what
-     * keeps it from being found. The bucket prefix shows which record copy it came from.
+     * {@code daily-water-reports/0b9d…/daily_water_report_SECTION_OFFICER_21343_2026-07-19.pdf}. The
+     * bucket prefix shows which record copy it came from.
      */
     private static String deliveryKey(String bucket, String objectKey) {
         String filename = objectKey.substring(objectKey.lastIndexOf('/') + 1);

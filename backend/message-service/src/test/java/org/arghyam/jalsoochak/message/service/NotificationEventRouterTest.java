@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.matches;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -180,6 +181,7 @@ class NotificationEventRouterTest {
 
     /** Bytes of the stand-in PDF the stubbed PDF services leave on disk. */
     private static final byte[] PDF_BYTES = "%PDF-1.4 test".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    private static final String UUID_V4 = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 
     @BeforeEach
     void setUp() {
@@ -326,10 +328,10 @@ class NotificationEventRouterTest {
                 """);
 
         verify(escalationPdfService).generate(anyList(), eq(2), eq("DO Singh"), eq("JE"), eq("corr-stored"));
-        // Escalations keep the original flat single-bucket upload; only the water reports are foldered.
+        // Escalations stay in their single bucket, under a random folder like every report.
         verify(objectStorageService).ensureBucket("escalation-reports");
-        verify(objectStorageService).upload(eq("escalation-reports"), eq("report.pdf"), any(InputStream.class),
-                eq((long) PDF_BYTES.length), eq("application/pdf"));
+        verify(objectStorageService).upload(eq("escalation-reports"), matches(UUID_V4 + "/report\\.pdf"),
+                any(InputStream.class), eq((long) PDF_BYTES.length), eq("application/pdf"));
         verify(whatsAppChannel).sendDocumentForOutcome(eq(77L), eq("https://storage.example.org/report.pdf"));
         verify(whatsAppSender, never()).optIn(anyString());
         verify(kafkaProducer, never()).publishJson(anyString(), any());
@@ -2042,7 +2044,7 @@ class NotificationEventRouterTest {
         ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
         verify(objectStorageService).upload(eq(ReportFileNaming.WEEKLY_BUCKET), key.capture(), any(InputStream.class),
                 anyLong(), anyString());
-        assertThat(key.getValue()).isEqualTo("SO/2026-07-13_to_2026-07-19/weekly.pdf");
+        assertThat(key.getValue()).matches("SO/2026-07-13_to_2026-07-19/" + UUID_V4 + "/weekly\\.pdf");
     }
 
     @Test
@@ -2204,8 +2206,8 @@ class NotificationEventRouterTest {
 
         router.route(DELIVERY_ESCALATION_JSON);
 
-        verify(objectStorageService).upload(eq("escalation-reports"), eq("report.pdf"), any(InputStream.class),
-                anyLong(), anyString());
+        verify(objectStorageService).upload(eq("escalation-reports"), matches(UUID_V4 + "/report\\.pdf"),
+                any(InputStream.class), anyLong(), anyString());
         ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
         verify(deliveryStore).upload(eq(DELIVERY_BUCKET), key.capture(), any(InputStream.class), anyLong(), anyString());
         assertThat(key.getValue()).startsWith("escalation-reports/").endsWith("/report.pdf");
@@ -2226,8 +2228,8 @@ class NotificationEventRouterTest {
 
         router.route(DELIVERY_ESCALATION_JSON);
 
-        verify(objectStorageService).upload(eq("escalation-reports"), eq("report.pdf"), any(InputStream.class),
-                anyLong(), anyString());
+        verify(objectStorageService).upload(eq("escalation-reports"), matches(UUID_V4 + "/report\\.pdf"),
+                any(InputStream.class), anyLong(), anyString());
         verifyNoInteractions(deliveryStore);
         verify(whatsAppChannel).sendDocumentForOutcome(77L, "https://storage.example.org/report.pdf");
     }
@@ -2293,7 +2295,8 @@ class NotificationEventRouterTest {
         router.route(WEEKLY_SO_JSON);
 
         verify(objectStorageService).upload(eq(ReportFileNaming.WEEKLY_BUCKET),
-                eq("SO/2026-07-13_to_2026-07-19/weekly.pdf"), any(InputStream.class), anyLong(), anyString());
+                matches("SO/2026-07-13_to_2026-07-19/" + UUID_V4 + "/weekly\\.pdf"), any(InputStream.class),
+                anyLong(), anyString());
         ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
         verify(deliveryStore).upload(eq(DELIVERY_BUCKET), key.capture(), any(InputStream.class), anyLong(), anyString());
         assertThat(key.getValue()).startsWith(ReportFileNaming.WEEKLY_BUCKET + "/").endsWith("/weekly.pdf");
