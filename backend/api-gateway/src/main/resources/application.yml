@@ -1,5 +1,6 @@
 server:
   port: 8080
+  shutdown: graceful
 
 rate-limit:
   enabled: ${RATE_LIMIT_ENABLED:false}
@@ -8,6 +9,8 @@ rate-limit:
     burst-capacity: ${RATE_LIMIT_DEFAULT_BURST_CAPACITY:40}
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 15s # fits a 30s grace period: docs/deployment-sizing.md
   application:
     name: api-gateway
   data:

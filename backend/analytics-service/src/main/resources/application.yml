@@ -1,11 +1,14 @@
 server:
   port: 8087
+  shutdown: graceful
   compression:
     enabled: true
     mime-types: application/json,application/*+json,text/plain,text/html,text/xml,application/xml
     min-response-size: 1024
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 15s # fits a 30s grace period: docs/deployment-sizing.md
   application:
     name: analytics-service
 
@@ -15,8 +18,11 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 30
+      # Sized within the shared database's connection budget: docs/deployment-sizing.md
+      maximum-pool-size: 15
       minimum-idle: 2
+      # Aggregations and backfills hold one connection for a long transaction.
+      leak-detection-threshold: 600000
       connection-timeout: 30000
       initialization-fail-timeout: -1
       # PostGIS may live in analytics_schema (extension SCHEMA) or public; geom columns follow the same type.

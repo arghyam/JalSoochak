@@ -554,29 +554,35 @@ is exactly why `dim_scheme_table` fans out (§2.3) — and **all of them are lis
 
 | Report        | Bucket                 | Object key                                                                                  |
 | ------------- | ---------------------- | ------------------------------------------------------------------------------------------- |
-| A. Daily      | `daily-water-reports`  | `SO/<report-date>/daily_water_report_SECTION_OFFICER_<userId>_<report-date>.pdf`            |
-| B. Weekly SO  | `weekly-water-reports` | `SO/<from>_to_<to>/weekly_water_report_SECTION_OFFICER_<userId>_<from>_to_<to>.pdf`         |
-| C. Weekly SDO | `weekly-water-reports` | `SDO/<from>_to_<to>/weekly_water_report_SUB_DIVISIONAL_OFFICER_<userId>_<from>_to_<to>.pdf` |
+| A. Daily      | `daily-water-reports`  | `SO/<report-date>/<uuid>/daily_water_report_SECTION_OFFICER_<userId>_<report-date>.pdf`            |
+| B. Weekly SO  | `weekly-water-reports` | `SO/<from>_to_<to>/<uuid>/weekly_water_report_SECTION_OFFICER_<userId>_<from>_to_<to>.pdf`         |
+| C. Weekly SDO | `weekly-water-reports` | `SDO/<from>_to_<to>/<uuid>/weekly_water_report_SUB_DIVISIONAL_OFFICER_<userId>_<from>_to_<to>.pdf` |
 
-Dates are `yyyy-MM-dd`; `<from>`/`<to>` are the first and last day of the reported week. Examples:
+Dates are `yyyy-MM-dd`; `<from>`/`<to>` are the first and last day of the reported week. `<uuid>` is a
+random UUID per upload (`ReportPublisher`), so a retry stores a new object. Examples:
 
 ```
-daily-water-reports/SO/2026-07-19/daily_water_report_SECTION_OFFICER_21343_2026-07-19.pdf
-weekly-water-reports/SO/2026-07-13_to_2026-07-19/weekly_water_report_SECTION_OFFICER_21343_2026-07-13_to_2026-07-19.pdf
-weekly-water-reports/SDO/2026-07-13_to_2026-07-19/weekly_water_report_SUB_DIVISIONAL_OFFICER_5521_2026-07-13_to_2026-07-19.pdf
+daily-water-reports/SO/2026-07-19/0b9d…/daily_water_report_SECTION_OFFICER_21343_2026-07-19.pdf
+weekly-water-reports/SO/2026-07-13_to_2026-07-19/5c1e…/weekly_water_report_SECTION_OFFICER_21343_2026-07-13_to_2026-07-19.pdf
+weekly-water-reports/SDO/2026-07-13_to_2026-07-19/a7f2…/weekly_water_report_SUB_DIVISIONAL_OFFICER_5521_2026-07-13_to_2026-07-19.pdf
 ```
+
+The PDFs carry names and phone numbers and are read without credentials, so the random folder is what keeps
+a report from being found: the rest of the key is guessable.
 
 `officerUserId` — not the officer's name — is the filename discriminator: names collide, and these
 buckets are shared across every officer in every tenant, so a collision would expose one officer's
 report to another.
 
 **Both buckets must be granted anonymous read out of band**
-(`mc anonymous set download <alias>/<bucket>`). The first upload creates a missing bucket, but
-nothing in the application sets a bucket policy. The officer's phone is what opens the link, so
+(`mc anonymous set download <alias>/<bucket>`). Use `download`, never `public`: `public` also allows
+anonymous listing, which gives every random folder away. Set a lifecycle expiry on report objects too:
+a retried upload leaves the earlier copy behind. The first upload creates a missing bucket, but nothing
+in the application sets a bucket policy. The officer's phone is what opens the link, so
 verify from outside the network before enabling delivery:
 
 ```bash
-curl -sSI <storage.public-base-url>/daily-water-reports/SO/2026-07-19/<file>.pdf
+curl -sSI <storage.public-base-url>/daily-water-reports/SO/2026-07-19/<uuid>/<file>.pdf
 ```
 
 ### 6.2 WhatsApp delivery

@@ -29,12 +29,16 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
 import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
+import software.amazon.awssdk.services.s3.model.S3Object;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -58,6 +62,7 @@ class ReportStorageUploadIT {
     private static final String CREDENTIAL = "minioadmin";
     /** Pre-created, as the real one must be: the publisher never creates the delivery bucket. */
     private static final String DELIVERY_BUCKET = "report-delivery";
+    private static final String UUID_SEGMENT = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 
     private static final DefaultReportLayouts LAYOUTS = new DefaultReportLayouts(new ObjectMapper());
 
@@ -133,11 +138,12 @@ class ReportStorageUploadIT {
         String url = publisher.publish(localPdf, ReportFileNaming.DAILY_BUCKET, objectKey, ReportDeliveryMode.LINK);
 
         assertThat(objectKey).isEqualTo("SO/2026-07-19/" + filename);
-        assertThat(url).isEqualTo(endpoint() + "/" + ReportFileNaming.DAILY_BUCKET + "/" + objectKey);
+        String storedKey = recordKey(url, ReportFileNaming.DAILY_BUCKET);
+        assertThat(storedKey).matches("SO/2026-07-19/" + UUID_SEGMENT + "/" + Pattern.quote(filename));
         // The slashes must stay slashes: percent-encoding the whole key would store one object literally
         // named "SO%2F2026-07-19%2F…", and the URL would then address something that is not there.
         assertThat(url).doesNotContain("%2F");
-        assertStoredAt(ReportFileNaming.DAILY_BUCKET, objectKey);
+        assertStoredAt(ReportFileNaming.DAILY_BUCKET, storedKey);
     }
 
     @Test
@@ -156,8 +162,9 @@ class ReportStorageUploadIT {
         String url = publisher.publish(localPdf, ReportFileNaming.WEEKLY_BUCKET, objectKey, ReportDeliveryMode.LINK);
 
         assertThat(objectKey).isEqualTo("SDO/2026-07-13_to_2026-07-19/" + filename);
-        assertThat(url).endsWith("/" + ReportFileNaming.WEEKLY_BUCKET + "/" + objectKey);
-        assertStoredAt(ReportFileNaming.WEEKLY_BUCKET, objectKey);
+        String storedKey = recordKey(url, ReportFileNaming.WEEKLY_BUCKET);
+        assertThat(storedKey).matches("SDO/2026-07-13_to_2026-07-19/" + UUID_SEGMENT + "/" + Pattern.quote(filename));
+        assertStoredAt(ReportFileNaming.WEEKLY_BUCKET, storedKey);
     }
 
     @Test
@@ -186,16 +193,35 @@ class ReportStorageUploadIT {
                 builtIn(ReportKind.DAILY, "SECTION_OFFICER", ""), List.of(), List.of());
         String filename = localPdf.getFileName().toString();
         String objectKey = ReportFileNaming.dailyObjectKey("SECTION_OFFICER", filename, reportDate);
+        storage.ensureBucket(ReportFileNaming.DAILY_BUCKET);
+        Set<String> before = recordKeys(ReportFileNaming.DAILY_BUCKET);
 
         String url = publisher.publish(localPdf, ReportFileNaming.DAILY_BUCKET, objectKey, ReportDeliveryMode.DOCUMENT);
 
-        // The store of record keeps its copy under the usual key: the SDC copy is the record.
-        assertStoredAt(ReportFileNaming.DAILY_BUCKET, objectKey);
+        // The store of record keeps its own copy: the SDC copy is the record.
+        Set<String> added = recordKeys(ReportFileNaming.DAILY_BUCKET);
+        added.removeAll(before);
+        assertThat(added).singleElement().asString()
+                .matches("SO/2026-07-19/" + UUID_SEGMENT + "/" + Pattern.quote(filename));
+        assertStoredAt(ReportFileNaming.DAILY_BUCKET, added.iterator().next());
         String deliveryPrefix = endpoint() + "/" + DELIVERY_BUCKET + "/";
         assertThat(url).startsWith(deliveryPrefix);
         String deliveryKey = url.substring(deliveryPrefix.length());
-        assertThat(deliveryKey).matches(ReportFileNaming.DAILY_BUCKET + "/[0-9a-f-]{36}/" + Pattern.quote(filename));
+        assertThat(deliveryKey).matches(ReportFileNaming.DAILY_BUCKET + "/" + UUID_SEGMENT + "/" + Pattern.quote(filename));
         assertStoredAt(DELIVERY_BUCKET, deliveryKey);
+    }
+
+    private Set<String> recordKeys(String bucket) {
+        return s3Client.listObjectsV2Paginator(request -> request.bucket(bucket)).contents().stream()
+                .map(S3Object::key)
+                .collect(Collectors.toCollection(HashSet::new));
+    }
+
+    /** The object key a store-of-record URL addresses. */
+    private static String recordKey(String url, String bucket) {
+        String prefix = endpoint() + "/" + bucket + "/";
+        assertThat(url).startsWith(prefix);
+        return url.substring(prefix.length());
     }
 
     /** Fetches the object back, so the assertion is about what the store holds rather than what we sent. */

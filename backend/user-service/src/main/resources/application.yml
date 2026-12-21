@@ -1,10 +1,13 @@
 server:
   port: 8082
+  shutdown: graceful
 
 app:
   single-tenant-mode: ${SINGLE_TENANT_MODE:false}
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 15s # fits a 30s grace period: docs/deployment-sizing.md
   config:
     import: "optional:file:.env[.properties],optional:file:user-service/.env[.properties]"
   application:
@@ -23,8 +26,10 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 50
-      minimum-idle: 20
+      # Sized within the shared database's connection budget: docs/deployment-sizing.md
+      maximum-pool-size: 15
+      minimum-idle: 2
+      leak-detection-threshold: 30000
       connection-timeout: 30000
       initialization-fail-timeout: -1
       # A query that outlives the gateway timeout can only burn the connection it holds: the client
