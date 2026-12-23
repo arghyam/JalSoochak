@@ -268,12 +268,12 @@ and OCR doesn't run.
   The rejection is localised in `ConversationLocalizationService` (Hindi and Punjabi; other languages
   get English).
 
-**ELM retakes.** `FlowVisionElmOcrExtractor` turns FlowVision's `status` and first `reasons[].code` into
-an `OcrRetakeReason`, and `ImageReadingCapture` answers with its own reply in place of FlowVision's
-`retakeHint`. A retake reason wins over any digits sent with it. Every retake is an anomaly of type 1
-(`UNREADABLE_IMAGE`).
+**ELM retakes.** `FlowVisionElmOcrExtractor` turns the ELM OCR service's `status` and first
+`reasons[].code` into an `OcrRetakeReason`, and `ImageReadingCapture` answers with its own reply in place
+of the service's `retakeHint`. A retake reason wins over any digits sent with it. Every retake is an
+anomaly of type 1 (`UNREADABLE_IMAGE`).
 
-| FlowVision answer | `OcrRetakeReason` | `errorCode` | Reply (`recognised.*` key) | Anomaly reason |
+| OCR service answer | `OcrRetakeReason` | `errorCode` | Reply (`recognised.*` key) | Anomaly reason |
 | --- | --- | --- | --- | --- |
 | `WRONG_SCREEN` / `WRONG_SCREEN`, `UNIT_MISMATCH`, any other code or none | `WRONG_SCREEN` | `WRONG_METER_SCREEN` | `wrongMeterScreen`: the meter shows another screen; wait for kWh | Wrong screen. The meter was not showing its total kWh reading. |
 | `WRONG_SCREEN` / `UNIT_NOT_ACCEPTED`, `unit` kVAh | `KVAH_SCREEN` | `WRONG_METER_SCREEN` | `kvahMeterScreen`: the meter shows kVAh; wait for the kWh total | The same |
@@ -284,8 +284,9 @@ an `OcrRetakeReason`, and `ImageReadingCapture` answers with its own reply in pl
 | `SUCCESS` or `NEEDS_REVIEW` with no `unit` | `UNIT_LABEL_NOT_VISIBLE` | `UNREADABLE_IMAGE` | `unitLabelNotVisible` | Unreadable image. The kWh label was not visible in the photo. |
 | `SUCCESS` or `NEEDS_REVIEW` in a unit other than kWh or kVAh | `WRONG_SCREEN` | `WRONG_METER_SCREEN` | `wrongMeterScreen` | Wrong screen. The meter was not showing its total kWh reading. |
 
-- The `UNCLEAR` rows with a wrong-screen code cover FlowVision with `METER_WRONG_SCREEN_STATUS=false`,
-  and versions from before the `WRONG_SCREEN` status, which answer `UNCLEAR` for every case above.
+- The `UNCLEAR` rows with a wrong-screen code cover the service run with
+  `METER_WRONG_SCREEN_STATUS=false`, and versions from before the `WRONG_SCREEN` status, which answer
+  `UNCLEAR` for every case above.
 - `NOMETER`, and a reading in kWh or kVAh, are handled as before: `NO_METER_DETECTED` (anomaly type 12),
   or a stored reading. A `NEEDS_REVIEW` with no number gets `UNREADABLE_IMAGE` and a generic reply.
 - `ConversationLocalizationService` recognises each English reply by its opening words, so a new reply
@@ -789,16 +790,16 @@ read, so those services can't be redeployed once it has run.
 Then, for each scheme read in kVAh, enter its active pumps' `power_factor` by SQL and republish (§7) the
 dates already read in kVAh. Both migrations are additive.
 
-**FlowVision's `WRONG_SCREEN` status and kWh-only reads.** FlowVision's ELM service no longer reads
+**The ELM OCR service's `WRONG_SCREEN` status and kWh-only reads.** The ELM OCR service no longer reads
 kVAh by default (`METER_ACCEPT_KVAH=false`): a kVAh photo is a `WRONG_SCREEN` retake asking for the kWh
 total (§4.3). Telemetry keeps every kVAh path (typed and API `kV.A.h` readings, corrections, the power
-factor in analytics), so `METER_ACCEPT_KVAH=true` on FlowVision alone brings kVAh photos back, with no
-telemetry change.
+factor in analytics), so `METER_ACCEPT_KVAH=true` on the OCR service alone brings kVAh photos back, with
+no telemetry change.
 
 1. telemetry-service first. An older one rejects the new status as a plain unreadable image, with the
-   generic reply. If FlowVision must go first, run it with `METER_WRONG_SCREEN_STATUS=false` until
+   generic reply. If the OCR service must go first, run it with `METER_WRONG_SCREEN_STATUS=false` until
    telemetry is out.
-2. FlowVision's ELM service.
+2. The ELM OCR service.
 
 A scheme read in kVAh until now: its first kWh day is counted like a new meter's first day (§6.3), so
 it gets another channel's total for that day, else 0. Accepted. List those schemes before the switch,
