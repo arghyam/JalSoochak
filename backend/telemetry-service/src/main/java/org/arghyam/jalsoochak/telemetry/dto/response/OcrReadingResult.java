@@ -31,6 +31,9 @@ public class OcrReadingResult {
 
     private String rejectionReason;
 
+    /** Set on a rejection only when the provider said why a new photo is needed; null otherwise. */
+    private OcrRetakeReason retakeReason;
+
     /**
      * {@code true} when the provider found no meter in the photo at all (the provider's no-meter status:
      * a rotated, unrelated or random image). Distinct from an unreadable meter: the photo has to be
