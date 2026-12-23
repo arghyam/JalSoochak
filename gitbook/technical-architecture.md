@@ -151,7 +151,7 @@ graph LR
 Readings and supply signals can arrive through multiple input channels:
 
 * **BFM reading** (Bulk Flow Meter) — the primary channel; meter photo or typed value
-* **Electricity consumption** (ELM) — electricity-meter photo (kWh or kVAh register) or typed value
+* **Electricity consumption** (ELM) — electricity-meter photo (kWh register; kVAh only while the OCR service reads it) or typed value (kWh or kVAh)
 * **Pump runtime / duration** (PDU) — typed run time; photos are refused
 * **IoT devices** (IOT) and **Manual entry** (MAN) — codes defined, no reading yet
 

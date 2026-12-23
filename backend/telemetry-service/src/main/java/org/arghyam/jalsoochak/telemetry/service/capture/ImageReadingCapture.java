@@ -115,6 +115,10 @@ public class ImageReadingCapture implements ReadingCapture {
                         AnomalyConstants.REASON_NO_METER_DETECTED);
                 return new CaptureOutcome.Rejected(TelemetryErrorCode.NO_METER_DETECTED, NO_METER_MESSAGE);
             }
+            if (ocrResult != null && ocrResult.getRetakeReason() == OcrRetakeReason.KVAH_SCREEN
+                    && declaredUnit.filter(ReadingUnit.KILOVOLT_AMPERE_HOUR::equals).isPresent()) {
+                return kvahPhotoNotRead(input);
+            }
             if (ocrResult != null && ocrResult.getRetakeReason() != null) {
                 return retake(input, ocrResult.getRetakeReason());
             }
@@ -228,6 +232,18 @@ public class ImageReadingCapture implements ReadingCapture {
                                   String message) {
         recordUnreadableImage(input, anomalyReason);
         return new CaptureOutcome.Rejected(errorCode, message);
+    }
+
+    /**
+     * The photo shows the declared kVAh register, but the provider reads only kWh. A retake can't help while
+     * kV.A.h is declared, so the caller is told what to send instead. The photo is not at fault, so no anomaly.
+     */
+    private static CaptureOutcome kvahPhotoNotRead(CaptureInput input) {
+        log.info("readings_ocr kvah_not_read operatorId={} schemeId={}", input.operatorId(), input.schemeId());
+        return new CaptureOutcome.Rejected(
+                TelemetryErrorCode.READING_UNIT_NOT_SUPPORTED,
+                "reading_unit is kV.A.h, but OCR reads this meter photo only in kW.h. Send the kV.A.h value in "
+                        + "confirmed_reading, or a photo of the total kW.h reading with reading_unit kW.h or none.");
     }
 
     /** The photo shows another register than the one declared. Not an unreadable image, so no anomaly. */

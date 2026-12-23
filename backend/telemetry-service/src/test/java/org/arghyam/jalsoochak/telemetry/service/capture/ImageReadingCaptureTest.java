@@ -386,6 +386,39 @@ class ImageReadingCaptureTest {
     }
 
     @Test
+    @DisplayName("a kV.A.h photo the provider won't read is refused as the declared unit, not as a retake, "
+            + "with no anomaly")
+    void kvahScreenDeclaredAsKvahIsRefusedAsTheUnit() {
+        when(ocrProviderRegistry.get(ReadingChannel.ELM, null)).thenReturn(Optional.of(elmOcrExtractor));
+        when(elmOcrExtractor.extractReading(IMAGE_URL, null)).thenReturn(OcrReadingResult.builder()
+                .retakeReason(OcrRetakeReason.KVAH_SCREEN)
+                .qualityStatus("REJECTED")
+                .build());
+
+        CaptureOutcome outcome = capture.capture(input(ReadingChannel.ELM, "kVAh", OcrRetryMode.NONE));
+
+        assertThat(outcome).isEqualTo(new CaptureOutcome.Rejected(
+                TelemetryErrorCode.READING_UNIT_NOT_SUPPORTED,
+                "reading_unit is kV.A.h, but OCR reads this meter photo only in kW.h. Send the kV.A.h value in "
+                        + "confirmed_reading, or a photo of the total kW.h reading with reading_unit kW.h or none."));
+        verifyNoInteractions(telemetryTenantRepository, telemetryEventPublisher);
+    }
+
+    @Test
+    @DisplayName("a kVAh retake for a photo declared in kW.h is still a wrong-screen retake")
+    void kvahScreenDeclaredAsKwhIsARetake() {
+        when(ocrProviderRegistry.get(ReadingChannel.ELM, null)).thenReturn(Optional.of(elmOcrExtractor));
+        when(elmOcrExtractor.extractReading(IMAGE_URL, null)).thenReturn(OcrReadingResult.builder()
+                .retakeReason(OcrRetakeReason.KVAH_SCREEN)
+                .qualityStatus("REJECTED")
+                .build());
+
+        CaptureOutcome outcome = capture.capture(input(ReadingChannel.ELM, "kWh", OcrRetryMode.NONE));
+
+        assertThat(((CaptureOutcome.Rejected) outcome).errorCode()).isEqualTo(TelemetryErrorCode.WRONG_METER_SCREEN);
+    }
+
+    @Test
     @DisplayName("a retake reason wins over any digits the provider returned with it")
     void retakeReasonWinsOverAReading() {
         OcrReadingResult ocr = readable("812.4", "0.9");

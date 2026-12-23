@@ -239,7 +239,9 @@ anomaly) instead of storing its value in the wrong unit. OCR's value is stored a
 stored in (`unit.storedUnit() == unit`), checked before the read: `m3` for BFM, `kW.h` or `kV.A.h` for
 ELM, and never `L` or `kL`. It must also be the unit the photo shows, checked after the read: a `kW.h`
 declaration on a photo of the kVAh register is a 400 `READING_UNIT_NOT_SUPPORTED`, with no anomaly,
-rather than a reading stored on the wrong register.
+rather than a reading stored on the wrong register. The ELM OCR service reads kVAh only when set to
+(§13); otherwise a `kV.A.h` declaration on a kVAh photo is the same 400, telling the caller to send the
+value in `confirmed_reading` or a kWh photo without `kV.A.h` (§4.3).
 
 A photo sent **with** a value is accepted on every channel: the value is captured, the photo is kept,
 and OCR doesn't run.
@@ -287,6 +289,9 @@ anomaly of type 1 (`UNREADABLE_IMAGE`).
 - The `UNCLEAR` rows with a wrong-screen code cover the service run with
   `METER_WRONG_SCREEN_STATUS=false`, and versions from before the `WRONG_SCREEN` status, which answer
   `UNCLEAR` for every case above.
+- A `KVAH_SCREEN` retake on a photo declared `kV.A.h` is not a retake: a kWh photo would fail the
+  declared unit. It is a 400 `READING_UNIT_NOT_SUPPORTED` asking for the value in `confirmed_reading`,
+  or a kWh photo with `reading_unit` `kW.h` or none, with no anomaly. Only the State API declares a unit.
 - `NOMETER`, and a reading in kWh or kVAh, are handled as before: `NO_METER_DETECTED` (anomaly type 12),
   or a stored reading. A `NEEDS_REVIEW` with no number gets `UNREADABLE_IMAGE` and a generic reply.
 - `ConversationLocalizationService` recognises each English reply by its opening words, so a new reply
@@ -794,7 +799,8 @@ dates already read in kVAh. Both migrations are additive.
 kVAh by default (`METER_ACCEPT_KVAH=false`): a kVAh photo is a `WRONG_SCREEN` retake asking for the kWh
 total (§4.3). Telemetry keeps every kVAh path (typed and API `kV.A.h` readings, corrections, the power
 factor in analytics), so `METER_ACCEPT_KVAH=true` on the OCR service alone brings kVAh photos back, with
-no telemetry change.
+no telemetry change. Until then, a State API caller that declares `kV.A.h` on a photo gets a 400
+`READING_UNIT_NOT_SUPPORTED` (§4.3), and should send a kVAh value in `confirmed_reading` instead.
 
 1. telemetry-service first. An older one rejects the new status as a plain unreadable image, with the
    generic reply. If the OCR service must go first, run it with `METER_WRONG_SCREEN_STATUS=false` until
