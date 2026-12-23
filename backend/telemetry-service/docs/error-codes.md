@@ -1,6 +1,6 @@
 # Telemetry error codes
 
-Telemetry reading responses expose machine-readable failures in `data.error_code`.
+Telemetry reading responses expose machine-readable failures in `data.errorCode`.
 The field is omitted on successful responses.
 
 The closed set of supported values is defined by `TelemetryErrorCode`:
@@ -9,14 +9,15 @@ The closed set of supported values is defined by `TelemetryErrorCode`:
 | --- | --- |
 | `FLOW_VISION_FAILED` | OCR processing failed before a result could be returned. |
 | `FLOW_VISION_REJECTED` | Reserved for an explicit OCR provider rejection; not currently emitted. |
-| `UNREADABLE_IMAGE` | OCR completed, but no valid meter reading could be extracted. |
+| `UNREADABLE_IMAGE` | OCR completed, but no valid meter reading could be extracted. Also an ELM photo with no kWh label in view. |
 | `NO_METER_DETECTED` | The OCR provider found no meter in the photo (rotated, unrelated or random image). Ask for a photo of the meter, not a clearer one. |
+| `WRONG_METER_SCREEN` | The OCR provider found the meter, but its display shows another screen than the total the channel reads: an ELM meter showing voltage, another unit, or kVAh while only kWh is read. Ask for a photo of the right screen, not a clearer one. |
 | `DUPLICATE_IMAGE` | The submitted image was already processed. |
 | `VALIDATION_FAILED` | Request JSON was parsed, but bean validation rejected the payload. |
 | `MALFORMED_REQUEST` | Request JSON could not be parsed. |
 | `INVALID_API_KEY` | The supplied telemetry API key was missing or invalid. |
 | `CHANNEL_NOT_SUPPORTED` | The submitted `channel` is not one of BFM, ELM, PDU, IOT, MAN. |
-| `READING_UNIT_NOT_SUPPORTED` | The `reading_unit` is not one the channel accepts, or a photo-only submission names a unit other than the one OCR reads (m3 for BFM; kWh or kVAh for ELM), or a correction would move a photo-read reading to the other meter register. |
+| `READING_UNIT_NOT_SUPPORTED` | The `reading_unit` is not one the channel accepts, or a photo-only submission names a unit other than the one OCR reads (m3 for BFM; kWh for ELM, and kVAh only while the ELM OCR service reads it), or a correction would move a photo-read reading to the other meter register. |
 | `IMAGE_NOT_SUPPORTED_FOR_CHANNEL` | Only a photo was sent, and the channel cannot read one: PDU always, and ELM when the tenant has no ELM OCR provider. A photo sent with a `confirmed_reading` is accepted and not read. |
 | `PROCESSING_FAILED` | The service failed while processing the reading and no more specific code applies. |
 | `OPERATOR_NOT_MAPPED_TO_SCHEME` | The operator could not be mapped to the submitted scheme. |

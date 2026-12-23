@@ -38,6 +38,13 @@ public enum TelemetryErrorCode {
      */
     NO_METER_DETECTED("NO_METER_DETECTED"),
 
+    /**
+     * The OCR provider found the meter, but its display shows another screen than the total the channel
+     * reads (an ELM meter showing voltage, or kVAh while only kWh is read). Distinct from
+     * {@link #UNREADABLE_IMAGE}, so a caller can ask for a photo of the right screen rather than a clearer one.
+     */
+    WRONG_METER_SCREEN("WRONG_METER_SCREEN"),
+
     /** The submitted image's extracted reading duplicates the previous confirmed reading. */
     DUPLICATE_IMAGE("DUPLICATE_IMAGE"),
 

@@ -4,6 +4,7 @@ import org.arghyam.jalsoochak.telemetry.channel.MeterRegister;
 import org.arghyam.jalsoochak.telemetry.channel.ReadingChannel;
 import org.arghyam.jalsoochak.telemetry.channel.ReadingUnit;
 import org.arghyam.jalsoochak.telemetry.dto.response.OcrReadingResult;
+import org.arghyam.jalsoochak.telemetry.dto.response.OcrRetakeReason;
 import org.arghyam.jalsoochak.telemetry.dto.response.TelemetryErrorCode;
 import org.arghyam.jalsoochak.telemetry.event.TelemetryEventPublisher;
 import org.arghyam.jalsoochak.telemetry.repository.TelemetryTenantRepository;
@@ -359,6 +360,76 @@ class ImageReadingCaptureTest {
 
         assertThat(outcome).isInstanceOf(CaptureOutcome.Rejected.class);
         assertThat(((CaptureOutcome.Rejected) outcome).errorCode()).isEqualTo(TelemetryErrorCode.NO_METER_DETECTED);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            WRONG_SCREEN           | WRONG_METER_SCREEN | Wrong screen. The meter was not showing its total kWh reading. | The meter is showing a different screen, not the total kWh reading. Wait until the screen shows kWh, then send a new photo.
+            KVAH_SCREEN            | WRONG_METER_SCREEN | Wrong screen. The meter was not showing its total kWh reading. | The meter is showing the kVAh reading. Wait until the screen shows the total kWh reading, then send a new photo.
+            UNIT_LABEL_NOT_VISIBLE | UNREADABLE_IMAGE   | Unreadable image. The kWh label was not visible in the photo.  | The kWh label is not visible in the photo. Send a new photo of the whole display, with kWh next to the reading.
+            """)
+    @DisplayName("a photo the provider asks to retake gets its reason's error code and reply, not the provider's hint, "
+            + "and an unreadable-image anomaly")
+    void retakeReasonGivesItsOwnRejection(OcrRetakeReason reason, TelemetryErrorCode errorCode,
+                                          String anomalyReason, String message) {
+        when(ocrProviderRegistry.get(ReadingChannel.ELM, null)).thenReturn(Optional.of(elmOcrExtractor));
+        when(elmOcrExtractor.extractReading(IMAGE_URL, null)).thenReturn(OcrReadingResult.builder()
+                .retakeReason(reason)
+                .rejectionReason("Show the kWh screen.")
+                .qualityStatus("REJECTED")
+                .build());
+
+        CaptureOutcome outcome = capture.capture(input(ReadingChannel.ELM, null, OcrRetryMode.NONE));
+
+        assertThat(outcome).isEqualTo(new CaptureOutcome.Rejected(errorCode, message));
+        verifyUnreadableImageAnomaly(anomalyReason);
+    }
+
+    @Test
+    @DisplayName("a kV.A.h photo the provider won't read is refused as the declared unit, not as a retake, "
+            + "with no anomaly")
+    void kvahScreenDeclaredAsKvahIsRefusedAsTheUnit() {
+        when(ocrProviderRegistry.get(ReadingChannel.ELM, null)).thenReturn(Optional.of(elmOcrExtractor));
+        when(elmOcrExtractor.extractReading(IMAGE_URL, null)).thenReturn(OcrReadingResult.builder()
+                .retakeReason(OcrRetakeReason.KVAH_SCREEN)
+                .qualityStatus("REJECTED")
+                .build());
+
+        CaptureOutcome outcome = capture.capture(input(ReadingChannel.ELM, "kVAh", OcrRetryMode.NONE));
+
+        assertThat(outcome).isEqualTo(new CaptureOutcome.Rejected(
+                TelemetryErrorCode.READING_UNIT_NOT_SUPPORTED,
+                "reading_unit is kV.A.h, but OCR reads this meter photo only in kW.h. Send the kV.A.h value in "
+                        + "confirmed_reading, or a photo of the total kW.h reading with reading_unit kW.h or none."));
+        verifyNoInteractions(telemetryTenantRepository, telemetryEventPublisher);
+    }
+
+    @Test
+    @DisplayName("a kVAh retake for a photo declared in kW.h is still a wrong-screen retake")
+    void kvahScreenDeclaredAsKwhIsARetake() {
+        when(ocrProviderRegistry.get(ReadingChannel.ELM, null)).thenReturn(Optional.of(elmOcrExtractor));
+        when(elmOcrExtractor.extractReading(IMAGE_URL, null)).thenReturn(OcrReadingResult.builder()
+                .retakeReason(OcrRetakeReason.KVAH_SCREEN)
+                .qualityStatus("REJECTED")
+                .build());
+
+        CaptureOutcome outcome = capture.capture(input(ReadingChannel.ELM, "kWh", OcrRetryMode.NONE));
+
+        assertThat(((CaptureOutcome.Rejected) outcome).errorCode()).isEqualTo(TelemetryErrorCode.WRONG_METER_SCREEN);
+    }
+
+    @Test
+    @DisplayName("a retake reason wins over any digits the provider returned with it")
+    void retakeReasonWinsOverAReading() {
+        OcrReadingResult ocr = readable("812.4", "0.9");
+        ocr.setRetakeReason(OcrRetakeReason.WRONG_SCREEN);
+        when(ocrProviderRegistry.get(ReadingChannel.ELM, null)).thenReturn(Optional.of(elmOcrExtractor));
+        when(elmOcrExtractor.extractReading(IMAGE_URL, null)).thenReturn(ocr);
+
+        CaptureOutcome outcome = capture.capture(input(ReadingChannel.ELM, null, OcrRetryMode.NONE));
+
+        assertThat(outcome).isInstanceOf(CaptureOutcome.Rejected.class);
+        assertThat(((CaptureOutcome.Rejected) outcome).errorCode()).isEqualTo(TelemetryErrorCode.WRONG_METER_SCREEN);
     }
 
     @Test

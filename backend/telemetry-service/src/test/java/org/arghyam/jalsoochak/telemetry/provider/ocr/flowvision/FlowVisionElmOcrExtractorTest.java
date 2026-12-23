@@ -3,12 +3,14 @@ package org.arghyam.jalsoochak.telemetry.provider.ocr.flowvision;
 import org.arghyam.jalsoochak.telemetry.channel.ReadingChannel;
 import org.arghyam.jalsoochak.telemetry.channel.ReadingUnit;
 import org.arghyam.jalsoochak.telemetry.dto.response.OcrReadingResult;
+import org.arghyam.jalsoochak.telemetry.dto.response.OcrRetakeReason;
 import org.arghyam.jalsoochak.telemetry.service.OcrProviderSettings;
 import org.arghyam.jalsoochak.telemetry.service.OcrTransientFailures;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -41,6 +43,7 @@ class FlowVisionElmOcrExtractorTest {
     private static final String ELM_URL = "https://meter-reader.example/meter-reader/v1/extract-reading";
     private static final String GLOBAL_API_KEY = "global-elm-key";
     private static final String IMAGE_URL = "https://images.example/photos/000123.jpg";
+    private static final String RETAKE_HINT = "Wait until the display shows the total kWh reading, then take the photo.";
 
     private final ScriptedRestTemplate restTemplate = new ScriptedRestTemplate();
     private final FlowVisionElmOcrExtractor extractor =
@@ -168,6 +171,7 @@ class FlowVisionElmOcrExtractorTest {
         assertThat(result.getCorrelationId()).isEqualTo("5f0c2a8e-1b7d-4c1e-9d3a-2f7e0b6a9c41");
         assertThat(result.getRequestId()).isEqualTo(restTemplate.lastPayload().get("id"));
         assertThat(result.getRejectionReason()).isNull();
+        assertThat(result.getRetakeReason()).isNull();
         assertThat(result.isNoMeter()).isFalse();
         // An ELM register has no rollover digits.
         assertThat(result.isHasRollover()).isFalse();
@@ -196,7 +200,7 @@ class FlowVisionElmOcrExtractorTest {
     }
 
     @Test
-    @DisplayName("a kVAh reading is accepted as displayed, in kVAh, for analytics to turn into kWh")
+    @DisplayName("a kVAh reading, read when the service is set to, is accepted in kVAh for analytics to turn into kWh")
     void acceptsAKvahReadingAsDisplayed() {
         restTemplate.enqueue(ok(accepted("0019712.7", "kVAh")));
 
@@ -218,10 +222,9 @@ class FlowVisionElmOcrExtractorTest {
     }
 
     @ParameterizedTest
-    @NullSource
-    @ValueSource(strings = {"kVArh", "m3", ""})
-    @DisplayName("a reading in another unit, or in none, is rejected: only kWh and kVAh have a formula")
-    void rejectsAReadingInAnyOtherUnit(String unit) {
+    @ValueSource(strings = {"kVArh", "m3", "kW"})
+    @DisplayName("a reading in another unit is rejected as the wrong screen: only kWh and kVAh have a formula")
+    void rejectsAReadingInAnyOtherUnitAsTheWrongScreen(String unit) {
         restTemplate.enqueue(ok(accepted("0019712.7", unit)));
 
         OcrReadingResult result = extractor.extractReadingOrThrow(IMAGE_URL, null);
@@ -229,8 +232,19 @@ class FlowVisionElmOcrExtractorTest {
         assertThat(result.getAdjustedReading()).isNull();
         assertThat(result.getReadingUnit()).isNull();
         assertThat(result.getQualityStatus()).isEqualTo("REJECTED");
-        assertThat(result.getRejectionReason())
-                .isEqualTo("Please send a photo of the meter showing its kWh or kVAh reading.");
+        assertThat(result.getRetakeReason()).isEqualTo(OcrRetakeReason.WRONG_SCREEN);
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    void rejectsAReadingWithNoUnitAsNoVisibleLabel(String unit) {
+        restTemplate.enqueue(ok(accepted("0019712.7", unit)));
+
+        OcrReadingResult result = extractor.extractReadingOrThrow(IMAGE_URL, null);
+
+        assertThat(result.getAdjustedReading()).isNull();
+        assertThat(result.getQualityStatus()).isEqualTo("REJECTED");
+        assertThat(result.getRetakeReason()).isEqualTo(OcrRetakeReason.UNIT_LABEL_NOT_VISIBLE);
     }
 
     @Test
@@ -252,7 +266,49 @@ class FlowVisionElmOcrExtractorTest {
         assertThat(result.getAdjustedReading()).isNull();
         assertThat(result.getRawMeterReading()).isNull();
         assertThat(result.getQualityStatus()).isEqualTo("NOMETER");
+        assertThat(result.getRetakeReason()).isNull();
         assertThat(result.getCorrelationId()).isEqualTo("5f0c2a8e-1b7d-4c1e-9d3a-2f7e0b6a9c41");
+    }
+
+    @ParameterizedTest(name = "{0} with {1} in {2} -> {3}")
+    @CsvSource({
+            "WRONG_SCREEN, WRONG_SCREEN,      kWh,  WRONG_SCREEN",
+            "WRONG_SCREEN, UNIT_MISMATCH,     kVAh, WRONG_SCREEN",
+            "WRONG_SCREEN, UNIT_NOT_ACCEPTED, kVAh, KVAH_SCREEN",
+            "WRONG_SCREEN, UNIT_NOT_ACCEPTED, kWh,  WRONG_SCREEN",
+            "WRONG_SCREEN, UNIT_NOT_ACCEPTED,     , WRONG_SCREEN",
+            "WRONG_SCREEN, SOME_NEW_REASON,   kWh,  WRONG_SCREEN",
+            "WRONG_SCREEN,                  ,     , WRONG_SCREEN",
+            "UNCLEAR,      UNIT_NOT_VISIBLE,      , UNIT_LABEL_NOT_VISIBLE",
+            // The service's WRONG_SCREEN status switched off, or an older service: the same reasons as UNCLEAR.
+            "UNCLEAR,      WRONG_SCREEN,      kW,   WRONG_SCREEN",
+            "UNCLEAR,      UNIT_MISMATCH,     kWh,  WRONG_SCREEN",
+            "UNCLEAR,      UNIT_NOT_ACCEPTED, kVAh, KVAH_SCREEN",
+            "UNCLEAR,      DIGITS_UNCLEAR,    kWh,  ",
+            "UNCLEAR,                  ,      kWh,  ",
+    })
+    @DisplayName("a retake is rejected with the reason its first reason code names, and the service's hint")
+    void rejectsARetakeWithTheReasonItsFirstCodeNames(String status, String reasonCode, String unit,
+                                                      OcrRetakeReason expected) {
+        restTemplate.enqueue(ok(retake(status, unit, reasonCode == null ? List.of() : List.of(reasonCode))));
+
+        OcrReadingResult result = extractor.extractReadingOrThrow(IMAGE_URL, null);
+
+        // meterReading on a retake is only the model's best guess.
+        assertThat(result.getAdjustedReading()).isNull();
+        assertThat(result.getReadingUnit()).isNull();
+        assertThat(result.isNoMeter()).isFalse();
+        assertThat(result.getQualityStatus()).isEqualTo("REJECTED");
+        assertThat(result.getRetakeReason()).isEqualTo(expected);
+        assertThat(result.getRejectionReason()).isEqualTo(RETAKE_HINT);
+    }
+
+    @Test
+    void readsOnlyTheFirstReasonCode() {
+        restTemplate.enqueue(ok(retake("WRONG_SCREEN", "kVAh", List.of("UNIT_NOT_ACCEPTED", "UNIT_NOT_VISIBLE"))));
+
+        assertThat(extractor.extractReadingOrThrow(IMAGE_URL, null).getRetakeReason())
+                .isEqualTo(OcrRetakeReason.KVAH_SCREEN);
     }
 
     @Test
@@ -269,6 +325,7 @@ class FlowVisionElmOcrExtractorTest {
         assertThat(result.getQualityStatus()).isEqualTo("REJECTED");
         assertThat(result.getRejectionReason())
                 .isEqualTo("Glare covers the last digit. Retake the photo without the flash.");
+        assertThat(result.getRetakeReason()).isNull();
     }
 
     @Test
@@ -288,15 +345,26 @@ class FlowVisionElmOcrExtractorTest {
     }
 
     @Test
-    void rejectsAReadingThatNeedsReviewInAnyOtherUnit() {
+    void rejectsAReadingThatNeedsReviewInAnyOtherUnitAsTheWrongScreen() {
         restTemplate.enqueue(ok(needsReview("0019712.7", "kW")));
 
         OcrReadingResult result = extractor.extractReadingOrThrow(IMAGE_URL, null);
 
         assertThat(result.getAdjustedReading()).isNull();
         assertThat(result.getQualityStatus()).isEqualTo("REJECTED");
-        assertThat(result.getRejectionReason())
-                .isEqualTo("Please send a photo of the meter showing its kWh or kVAh reading.");
+        assertThat(result.getRetakeReason()).isEqualTo(OcrRetakeReason.WRONG_SCREEN);
+    }
+
+    @Test
+    @DisplayName("a reading that needs review with no unit is rejected as no visible label, even if it is not a number")
+    void rejectsAReadingThatNeedsReviewWithNoUnitAsNoVisibleLabel() {
+        restTemplate.enqueue(ok(needsReview("00197?2.7", null)));
+
+        OcrReadingResult result = extractor.extractReadingOrThrow(IMAGE_URL, null);
+
+        assertThat(result.getAdjustedReading()).isNull();
+        assertThat(result.getQualityStatus()).isEqualTo("REJECTED");
+        assertThat(result.getRetakeReason()).isEqualTo(OcrRetakeReason.UNIT_LABEL_NOT_VISIBLE);
     }
 
     @ParameterizedTest
@@ -310,6 +378,7 @@ class FlowVisionElmOcrExtractorTest {
         assertThat(result.getAdjustedReading()).isNull();
         assertThat(result.getQualityStatus()).isEqualTo("REJECTED");
         assertThat(result.getRejectionReason()).isNotBlank().doesNotContain("hpl_ppsm01");
+        assertThat(result.getRetakeReason()).isNull();
     }
 
     @Test
@@ -414,6 +483,17 @@ class FlowVisionElmOcrExtractorTest {
         data(body).put("reasons", List.of(Map.of(
                 "code", "DIGIT_COUNT_MISMATCH",
                 "message", "Read 7 digits but meter type hpl_ppsm01 has 8")));
+        return body;
+    }
+
+    /** The service's RETAKE response for a meter it found: the model's best guess, reasons and a hint. */
+    private static Map<String, Object> retake(String status, String unit, List<String> reasonCodes) {
+        Map<String, Object> body = envelope(status, "RETAKE", "0019712.7");
+        data(body).put("unit", unit);
+        data(body).put("retakeHint", RETAKE_HINT);
+        data(body).put("reasons", reasonCodes.stream()
+                .map(code -> Map.of("code", code, "message", "Written for staff"))
+                .toList());
         return body;
     }
 

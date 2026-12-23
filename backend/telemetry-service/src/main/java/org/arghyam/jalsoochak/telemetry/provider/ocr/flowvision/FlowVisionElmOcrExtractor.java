@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.arghyam.jalsoochak.telemetry.channel.ReadingChannel;
 import org.arghyam.jalsoochak.telemetry.channel.ReadingUnit;
 import org.arghyam.jalsoochak.telemetry.dto.response.OcrReadingResult;
+import org.arghyam.jalsoochak.telemetry.dto.response.OcrRetakeReason;
 import org.arghyam.jalsoochak.telemetry.service.MeterReadingExtractor;
 import org.arghyam.jalsoochak.telemetry.service.OcrProviderSettings;
 import org.arghyam.jalsoochak.telemetry.service.OcrTransientFailures;
@@ -36,8 +37,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * The OCR provider for electricity meters. It reads the cumulative kWh or kVAh register from an ELM
- * photo, and the result names the unit it was read in.
+ * The OCR provider for electricity meters. It reads the cumulative kWh register from an ELM photo, or
+ * kVAh too when the service is set to read it, and the result names the unit it was read in.
  *
  * <p>A read takes 20–30 seconds, so it goes out on its own {@code elmOcrRestTemplate} with a read
  * timeout sized for it ({@code ocr.elm.http.read-timeout-ms}). The request id is derived from the image
@@ -51,8 +52,12 @@ import java.util.UUID;
  *
  * <p>An {@code ACCEPT} in kWh or kVAh becomes a reading, and so does a {@code NEEDS_REVIEW} one: a reading
  * that failed one of the service's consistency checks is still taken as read, and reported as
- * {@code SUCCESS}. {@code NOMETER} is a photo without a meter; every other verdict, a reading in any
- * other unit included, is a rejection.
+ * {@code SUCCESS}. {@code NOMETER} is a photo without a meter. {@code WRONG_SCREEN} and {@code UNCLEAR}
+ * are rejections whose first reason code gives the {@link OcrRetakeReason}: another screen or unit, the
+ * kVAh total the service won't read, or no unit label. {@code UNCLEAR} is checked too because the
+ * service answers {@code UNCLEAR} for all of them with its {@code WRONG_SCREEN} status switched off, as
+ * it did before that status existed. A reading in another unit is rejected as the wrong screen, and one
+ * in no unit as no label; every other verdict is a rejection with no reason.
  */
 @Component
 @Slf4j
@@ -66,10 +71,13 @@ public class FlowVisionElmOcrExtractor implements MeterReadingExtractor {
     private static final String STATUS_NO_METER = "NOMETER";
     private static final String STATUS_UNCLEAR = "UNCLEAR";
     private static final String STATUS_NEEDS_REVIEW = "NEEDS_REVIEW";
+    private static final String STATUS_WRONG_SCREEN = "WRONG_SCREEN";
+    private static final String REASON_WRONG_SCREEN = "WRONG_SCREEN";
+    private static final String REASON_UNIT_MISMATCH = "UNIT_MISMATCH";
+    private static final String REASON_UNIT_NOT_ACCEPTED = "UNIT_NOT_ACCEPTED";
+    private static final String REASON_UNIT_NOT_VISIBLE = "UNIT_NOT_VISIBLE";
     private static final String QUALITY_REJECTED = "REJECTED";
     private static final String RESPONSE_CODE_ERROR = "ERROR";
-    private static final String UNSUPPORTED_UNIT_MESSAGE =
-            "Please send a photo of the meter showing its kWh or kVAh reading.";
     /**
      * For a NEEDS_REVIEW result with no number to take. Its {@code reasons[]} are written for staff, so the
      * submitter gets this instead.
@@ -198,9 +206,31 @@ public class FlowVisionElmOcrExtractor implements MeterReadingExtractor {
                         .correlationId(correlationId)
                         .build();
             }
-            case STATUS_UNCLEAR -> rejected(text(data.get("retakeHint")), status, data, imageUrl, responseRequestId, correlationId);
-            default -> rejected(null, status, data, imageUrl, responseRequestId, correlationId);
+            case STATUS_WRONG_SCREEN, STATUS_UNCLEAR -> rejected(text(data.get("retakeHint")),
+                    retakeReason(normalizedStatus, data), status, data, imageUrl, responseRequestId, correlationId);
+            default -> rejected(null, null, status, data, imageUrl, responseRequestId, correlationId);
         };
+    }
+
+    /**
+     * The first reason code is the main one. A kVAh retake is told apart only when the service names
+     * kVAh, though it gives {@code UNIT_NOT_ACCEPTED} for nothing else.
+     */
+    private static OcrRetakeReason retakeReason(String status, Map<String, Object> data) {
+        String code = reasonCodes(data).stream().findFirst().map(c -> c.toUpperCase(Locale.ROOT)).orElse("");
+        return switch (code) {
+            case REASON_WRONG_SCREEN, REASON_UNIT_MISMATCH -> OcrRetakeReason.WRONG_SCREEN;
+            case REASON_UNIT_NOT_ACCEPTED -> isKvah(text(data.get("unit")))
+                    ? OcrRetakeReason.KVAH_SCREEN : OcrRetakeReason.WRONG_SCREEN;
+            case REASON_UNIT_NOT_VISIBLE -> OcrRetakeReason.UNIT_LABEL_NOT_VISIBLE;
+            default -> STATUS_WRONG_SCREEN.equals(status) ? OcrRetakeReason.WRONG_SCREEN : null;
+        };
+    }
+
+    private static boolean isKvah(String unit) {
+        return ReadingUnit.parseFor(ReadingChannel.ELM, unit)
+                .filter(ReadingUnit.KILOVOLT_AMPERE_HOUR::equals)
+                .isPresent();
     }
 
     /** {@code status} is the service's SUCCESS or NEEDS_REVIEW; either way a reading is reported as SUCCESS. */
@@ -214,8 +244,9 @@ public class FlowVisionElmOcrExtractor implements MeterReadingExtractor {
         String unitText = text(data.get("unit"));
         Optional<ReadingUnit> unit = ReadingUnit.parseFor(ReadingChannel.ELM, unitText);
         if (unit.isEmpty()) {
-            return rejected(UNSUPPORTED_UNIT_MESSAGE, status + "/" + unitText, data, imageUrl, requestId,
-                    correlationId);
+            OcrRetakeReason retakeReason = unitText == null
+                    ? OcrRetakeReason.UNIT_LABEL_NOT_VISIBLE : OcrRetakeReason.WRONG_SCREEN;
+            return rejected(null, retakeReason, status + "/" + unitText, data, imageUrl, requestId, correlationId);
         }
         BigDecimal reading;
         try {
@@ -223,7 +254,7 @@ public class FlowVisionElmOcrExtractor implements MeterReadingExtractor {
         } catch (NumberFormatException ex) {
             if (STATUS_NEEDS_REVIEW.equals(status)) {
                 // A digit the model could not even guess ("?"), or no reading at all, only the service's note.
-                return rejected(NEEDS_REVIEW_MESSAGE, status, data, imageUrl, requestId, correlationId);
+                return rejected(NEEDS_REVIEW_MESSAGE, null, status, data, imageUrl, requestId, correlationId);
             }
             log.error("ELM OCR accepted a reading that is not a number imageUrlHash={} correlationId={}",
                     imageUrlHash(imageUrl), correlationId);
@@ -265,12 +296,14 @@ public class FlowVisionElmOcrExtractor implements MeterReadingExtractor {
         return lowest;
     }
 
-    private OcrReadingResult rejected(String reason, String status, Map<String, Object> data, String imageUrl,
-                                      String requestId, String correlationId) {
-        log.warn("ELM OCR rejected imageUrlHash={} status={} reasonCodes={} correlationId={}",
-                imageUrlHash(imageUrl), status, reasonCodes(data), correlationId);
+    private OcrReadingResult rejected(String reason, OcrRetakeReason retakeReason, String status,
+                                      Map<String, Object> data, String imageUrl, String requestId,
+                                      String correlationId) {
+        log.warn("ELM OCR rejected imageUrlHash={} status={} reasonCodes={} retakeReason={} correlationId={}",
+                imageUrlHash(imageUrl), status, reasonCodes(data), retakeReason, correlationId);
         return OcrReadingResult.builder()
                 .rejectionReason(reason)
+                .retakeReason(retakeReason)
                 .qualityStatus(QUALITY_REJECTED)
                 .requestId(requestId)
                 .correlationId(correlationId)
