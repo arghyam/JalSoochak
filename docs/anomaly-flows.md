@@ -103,6 +103,15 @@ If OCR cannot extract a valid meter reading from the uploaded image:
 - an `ANOMALY_RECORDED` event is published
 - the reading request returns a rejected response to the flow
 
+An ELM photo the OCR provider asks to retake is also type 1, with its own reason text:
+
+- the wrong screen, kVAh included: `Wrong screen. The meter was not showing its total kWh reading.`
+  (rejected with `WRONG_METER_SCREEN`)
+- no kWh label in view: `Unreadable image. The kWh label was not visible in the photo.` (rejected with
+  `UNREADABLE_IMAGE`)
+
+Mapping from the provider's answers: `docs/elm-pdu-reading-channels.md` §4.3.
+
 #### Reading less than previous confirmed reading
 
 A BFM or ELM meter's running total only stays level or rises until the meter is replaced, so a lower

@@ -9,8 +9,9 @@ The closed set of supported values is defined by `TelemetryErrorCode`:
 | --- | --- |
 | `FLOW_VISION_FAILED` | OCR processing failed before a result could be returned. |
 | `FLOW_VISION_REJECTED` | Reserved for an explicit OCR provider rejection; not currently emitted. |
-| `UNREADABLE_IMAGE` | OCR completed, but no valid meter reading could be extracted. |
+| `UNREADABLE_IMAGE` | OCR completed, but no valid meter reading could be extracted. Also an ELM photo with no kWh label in view. |
 | `NO_METER_DETECTED` | The OCR provider found no meter in the photo (rotated, unrelated or random image). Ask for a photo of the meter, not a clearer one. |
+| `WRONG_METER_SCREEN` | The OCR provider found the meter, but its display shows another screen than the total the channel reads: an ELM meter showing voltage, another unit, or kVAh while only kWh is read. Ask for a photo of the right screen, not a clearer one. |
 | `DUPLICATE_IMAGE` | The submitted image was already processed. |
 | `VALIDATION_FAILED` | Request JSON was parsed, but bean validation rejected the payload. |
 | `MALFORMED_REQUEST` | Request JSON could not be parsed. |
