@@ -462,6 +462,18 @@ class ConversationLocalizationServiceTest {
                             "इमेज से मीटर रीडिंग नहीं पढ़ी जा सकी। कृपया स्पष्ट फोटो भेजें।"),
                     Arguments.of("No meter found in the photo. Please send a straight, clear photo of the meter.",
                             "फोटो में मीटर नहीं मिला। कृपया मीटर की सीधी और साफ़ फोटो भेजें।"),
+                    Arguments.of("The meter is showing a different screen, not the total kWh reading. "
+                                    + "Wait until the screen shows kWh, then send a new photo.",
+                            "मीटर पर कोई दूसरी स्क्रीन दिख रही है, कुल kWh रीडिंग नहीं। "
+                                    + "स्क्रीन पर kWh दिखने तक रुकें, फिर नई फोटो भेजें।"),
+                    Arguments.of("The meter is showing the kVAh reading. "
+                                    + "Wait until the screen shows the total kWh reading, then send a new photo.",
+                            "मीटर पर kVAh रीडिंग दिख रही है। "
+                                    + "स्क्रीन पर कुल kWh रीडिंग दिखने तक रुकें, फिर नई फोटो भेजें।"),
+                    Arguments.of("The kWh label is not visible in the photo. "
+                                    + "Send a new photo of the whole display, with kWh next to the reading.",
+                            "फोटो में kWh लेबल नहीं दिख रहा है। "
+                                    + "पूरे डिस्प्ले की नई फोटो भेजें, जिसमें रीडिंग के पास kWh दिखे।"),
                     Arguments.of("Meter photos are not supported for your reading channel.",
                             "आपके रीडिंग चैनल के लिए मीटर की फ़ोटो समर्थित नहीं है।"),
                     Arguments.of("Total pump running time for the day can't be more than 24 hours (1440 minutes).",
@@ -538,6 +550,17 @@ class ConversationLocalizationServiceTest {
             assertThat(service.localizeMessage(english, PUNJABI))
                     .isEqualTo("ਰੀਡਿੰਗ ਸਫਲਤਾਪੂਰਵਕ ਦਰਜ ਹੋ ਗਈ। ਪੜ੍ਹੀ ਗਈ ਰੀਡਿੰਗ: 1234। "
                             + "ਤੁਹਾਡੀ ਪਿਛਲੀ ਪੁਸ਼ਟੀ ਕੀਤੀ ਰੀਡਿੰਗ 1200 ਸੀ।");
+        }
+
+        /** The bundle escapes the apostrophe in 'ਤੇ for MessageFormat; the reply carries just one. */
+        @ParameterizedTest(name = "\"{0}\" -> \"{1}\"")
+        @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
+                The meter is showing a different screen, not the total kWh reading. Wait until the screen shows kWh, then send a new photo. | ਮੀਟਰ 'ਤੇ ਕੋਈ ਹੋਰ ਸਕ੍ਰੀਨ ਦਿਖ ਰਹੀ ਹੈ, ਕੁੱਲ kWh ਰੀਡਿੰਗ ਨਹੀਂ। ਸਕ੍ਰੀਨ 'ਤੇ kWh ਦਿਖਣ ਤੱਕ ਉਡੀਕ ਕਰੋ, ਫਿਰ ਨਵੀਂ ਫੋਟੋ ਭੇਜੋ।
+                The meter is showing the kVAh reading. Wait until the screen shows the total kWh reading, then send a new photo.           | ਮੀਟਰ 'ਤੇ kVAh ਰੀਡਿੰਗ ਦਿਖ ਰਹੀ ਹੈ। ਸਕ੍ਰੀਨ 'ਤੇ ਕੁੱਲ kWh ਰੀਡਿੰਗ ਦਿਖਣ ਤੱਕ ਉਡੀਕ ਕਰੋ, ਫਿਰ ਨਵੀਂ ਫੋਟੋ ਭੇਜੋ।
+                The kWh label is not visible in the photo. Send a new photo of the whole display, with kWh next to the reading.           | ਫੋਟੋ ਵਿੱਚ kWh ਲੇਬਲ ਨਹੀਂ ਦਿਖ ਰਿਹਾ। ਪੂਰੇ ਡਿਸਪਲੇ ਦੀ ਨਵੀਂ ਫੋਟੋ ਭੇਜੋ, ਜਿਸ ਵਿੱਚ ਰੀਡਿੰਗ ਦੇ ਕੋਲ kWh ਦਿਖੇ।
+                """)
+        void translatesTheRetakeRepliesIntoPunjabi(String english, String punjabi) {
+            assertThat(service.localizeMessage(english, PUNJABI)).isEqualTo(punjabi);
         }
 
         /** A reading with no OCR result carries no extracted value, only the last confirmed one. */

@@ -59,6 +59,13 @@ class TelemetryErrorCodeTest {
     }
 
     @Test
+    @DisplayName("WRONG_METER_SCREEN serializes to its stable wire value")
+    void wrongMeterScreenSerializes() throws Exception {
+        assertThat(objectMapper.writeValueAsString(TelemetryErrorCode.WRONG_METER_SCREEN))
+                .isEqualTo("\"WRONG_METER_SCREEN\"");
+    }
+
+    @Test
     @DisplayName("CHANNEL_NOT_SUPPORTED serializes to its stable wire value")
     void channelNotSupportedSerializes() throws Exception {
         assertThat(objectMapper.writeValueAsString(TelemetryErrorCode.CHANNEL_NOT_SUPPORTED))

@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.arghyam.jalsoochak.telemetry.channel.ReadingChannel;
 import org.arghyam.jalsoochak.telemetry.channel.ReadingUnit;
 import org.arghyam.jalsoochak.telemetry.dto.response.OcrReadingResult;
+import org.arghyam.jalsoochak.telemetry.dto.response.OcrRetakeReason;
 import org.arghyam.jalsoochak.telemetry.dto.response.TelemetryErrorCode;
 import org.arghyam.jalsoochak.telemetry.event.TelemetryEventPublisher;
 import org.arghyam.jalsoochak.telemetry.repository.TelemetryTenantRepository;
@@ -40,6 +41,8 @@ import java.util.stream.Collectors;
  * <p>A photo that can't be read is rejected and recorded as an unreadable-image anomaly, once per
  * attempt. A photo with no meter in it at all (the provider's no-meter verdict) is rejected as
  * {@code NO_METER_DETECTED} and recorded as its own anomaly type instead; a temporary OCR outage asks the submitter to retry.
+ * A photo the provider asks to retake ({@link OcrRetakeReason}: the wrong screen, or no unit label) gets a reply
+ * saying what to change, and {@code WRONG_METER_SCREEN} for a wrong screen.
  *
  * <p>The reading is stored in the unit OCR read it in: the one the provider names (an ELM photo shows
  * kWh or kVAh), or else the channel's standard unit. It is stored as read, so OCR only ever reads a
@@ -61,6 +64,20 @@ public class ImageReadingCapture implements ReadingCapture {
     /** Also sent to WhatsApp operators; {@code ConversationLocalizationService} translates it. */
     private static final String IMAGE_NOT_SUPPORTED_MESSAGE =
             "Meter photos are not supported for your reading channel.";
+
+    // The retake replies below are also sent to WhatsApp operators and translated by
+    // ConversationLocalizationService, which recognises their opening words.
+    private static final String WRONG_SCREEN_MESSAGE = "The meter is showing a different screen, not the total "
+            + "kWh reading. Wait until the screen shows kWh, then send a new photo.";
+    private static final String KVAH_SCREEN_MESSAGE = "The meter is showing the kVAh reading. Wait until the "
+            + "screen shows the total kWh reading, then send a new photo.";
+    private static final String UNIT_LABEL_NOT_VISIBLE_MESSAGE = "The kWh label is not visible in the photo. "
+            + "Send a new photo of the whole display, with kWh next to the reading.";
+    /** Shared by the wrong-screen and kVAh retakes, so turning kVAh reads back on adds no new reason. */
+    private static final String WRONG_SCREEN_ANOMALY_REASON =
+            "Wrong screen. The meter was not showing its total kWh reading.";
+    private static final String UNIT_LABEL_NOT_VISIBLE_ANOMALY_REASON =
+            "Unreadable image. The kWh label was not visible in the photo.";
 
     private final TelemetryTenantRepository telemetryTenantRepository;
     private final TelemetryEventPublisher telemetryEventPublisher;
@@ -97,6 +114,9 @@ public class ImageReadingCapture implements ReadingCapture {
                 recordImageAnomaly(input, AnomalyConstants.TYPE_NO_METER_DETECTED,
                         AnomalyConstants.REASON_NO_METER_DETECTED);
                 return new CaptureOutcome.Rejected(TelemetryErrorCode.NO_METER_DETECTED, NO_METER_MESSAGE);
+            }
+            if (ocrResult != null && ocrResult.getRetakeReason() != null) {
+                return retake(input, ocrResult.getRetakeReason());
             }
             if (ocrResult == null || ocrResult.getAdjustedReading() == null) {
                 recordUnreadableImage(input, "Unreadable image. OCR could not extract a valid meter reading.");
@@ -187,6 +207,27 @@ public class ImageReadingCapture implements ReadingCapture {
                 input.operatorId(), input.schemeId(), input.channel(), readUnit.code());
         recordUnreadableImage(input, "Unreadable image. OCR read the meter in a unit its reading can't be stored in.");
         return new CaptureOutcome.Rejected(TelemetryErrorCode.FLOW_VISION_FAILED, UNREADABLE_IMAGE_MESSAGE);
+    }
+
+    /**
+     * The provider found the meter but asked for a new photo. The reply says what to change, in place of the
+     * provider's own hint; the anomaly stays an unreadable image, with the reason's own text.
+     */
+    private CaptureOutcome retake(CaptureInput input, OcrRetakeReason reason) {
+        return switch (reason) {
+            case WRONG_SCREEN -> retake(input, TelemetryErrorCode.WRONG_METER_SCREEN,
+                    WRONG_SCREEN_ANOMALY_REASON, WRONG_SCREEN_MESSAGE);
+            case KVAH_SCREEN -> retake(input, TelemetryErrorCode.WRONG_METER_SCREEN,
+                    WRONG_SCREEN_ANOMALY_REASON, KVAH_SCREEN_MESSAGE);
+            case UNIT_LABEL_NOT_VISIBLE -> retake(input, TelemetryErrorCode.UNREADABLE_IMAGE,
+                    UNIT_LABEL_NOT_VISIBLE_ANOMALY_REASON, UNIT_LABEL_NOT_VISIBLE_MESSAGE);
+        };
+    }
+
+    private CaptureOutcome retake(CaptureInput input, TelemetryErrorCode errorCode, String anomalyReason,
+                                  String message) {
+        recordUnreadableImage(input, anomalyReason);
+        return new CaptureOutcome.Rejected(errorCode, message);
     }
 
     /** The photo shows another register than the one declared. Not an unreadable image, so no anomaly. */
