@@ -1,6 +1,6 @@
 # Telemetry error codes
 
-Telemetry reading responses expose machine-readable failures in `data.error_code`.
+Telemetry reading responses expose machine-readable failures in `data.errorCode`.
 The field is omitted on successful responses.
 
 The closed set of supported values is defined by `TelemetryErrorCode`:
