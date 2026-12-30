@@ -79,7 +79,7 @@ All services share one PostgreSQL server, so their Hikari pools share its `max_c
 | tenant    | 10       | 2        | 30s            | config reads, 1 Kafka listener, the notification scheduler                                       |
 | scheme    | 6        | 2        | 10 min         | admin requests and uploads; a state-sync run takes 2 (its transaction and its heartbeat)         |
 | message   | 6        | 2        | 30s            | 2 Kafka listeners, the scheduler, delivery-receipt webhooks                                      |
-| anomaly   | 2        | 1        | 30s            | 2 Kafka listeners; only user create/update events write                                          |
+| anomaly   | 2        | 1        | 30s            | nothing: no endpoints or listeners are left, and it's due to be retired                          |
 | **Total** | **69**   |          |                |                                                                                                  |
 
 With one replica per service and PostgreSQL's defaults (`max_connections` 100, 3 reserved): 69 + 15 + 10 spare
@@ -160,9 +160,8 @@ config:
 ```
 
 **The token isn't limited to metrics.** None of the six services checks the audience, so all of them
-authenticate it, and it passes any endpoint that requires only a login, such as anomaly-service's
-`GET /api/v1/anomalies`. Give the client's service account no application roles, and guard its secret like
-any service credential.
+authenticate it, and it passes any endpoint that requires only a login. Give the client's service account no
+application roles, and guard its secret like any service credential.
 
 **Encrypt the scrape.** The services serve plain HTTP, Prometheus's default scheme, so this job alone sends the
 token in the clear on every scrape. `token_url` must be HTTPS too: it carries the client secret. Either:

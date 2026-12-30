@@ -67,7 +67,7 @@ Manages water-supply schemes and their LGD / departmental location mappings, wit
 {% step %}
 ### Anomaly Service
 
-Anomaly rules are evaluated where the data arrives — telemetry-service at reading time (unreadable image, no meter in the photo, reading below the previous one, duplicate image, no / low / over / implausible supply, location mismatch) and tenant-service for missed submissions during the escalation run. Each anomaly is written to the tenant's `anomaly_table` and published as an `ANOMALY_RECORDED` event for the dashboards. The anomaly service itself is currently lightweight: it syncs user and scheme dimensions from Kafka into the analytics schema.
+Anomaly rules are evaluated where the data arrives — telemetry-service at reading time (unreadable image, no meter in the photo, reading below the previous one, duplicate image, no / low / over / implausible supply, location mismatch) and tenant-service for missed submissions during the escalation run. Each anomaly is written to the tenant's `anomaly_table` and published as an `ANOMALY_RECORDED` event for the dashboards. The anomaly service itself has no endpoints or event listeners left and is due to be retired.
 {% endstep %}
 
 {% step %}
@@ -130,11 +130,9 @@ graph LR
     US --> KA
     TE --> KA
     SC --> KA
-    AN --> KA
     AL --> KA
     KA --> MS
     KA --> AL
-    KA --> AN
     AL --- DW[(Analytics PostgreSQL)]
     AL --- RD
     TE --> OCR[OCR provider]
