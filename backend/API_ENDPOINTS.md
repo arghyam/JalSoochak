@@ -101,8 +101,8 @@ Pages (`PageResponseDTO`) are `{ content, totalElements, totalPages, size, numbe
 
 ### Bulk upload
 
-Multipart `file`. Not checked by the gateway or Spring Security: `UploadAuthService` validates the
-`Authorization` header itself and requires `STATE_ADMIN` or `SUPER_STATE_ADMIN`.
+Multipart `file`. The gateway and Spring Security require a valid token; `UploadAuthService` then requires
+`STATE_ADMIN` or `SUPER_STATE_ADMIN`, and a `tenant_state_code` claim matching `X-Tenant-Code`.
 
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|

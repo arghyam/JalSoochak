@@ -18,8 +18,8 @@ import org.springframework.web.multipart.MultipartFile;
 /**
  * A state admin's bulk uploads of pump operators and of user-scheme mappings, each from a spreadsheet.
  *
- * <p>Both routes are {@code permitAll} in {@code SecurityConfig}. The service requires a STATE_ADMIN
- * token itself, through {@code UploadAuthService}.
+ * <p>{@code SecurityConfig} requires a valid token; the service checks its role and tenant through
+ * {@code UploadAuthService}.
  */
 @RestController
 @RequestMapping("/api/v1/state-admin")

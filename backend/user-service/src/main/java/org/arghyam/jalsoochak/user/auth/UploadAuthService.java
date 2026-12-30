@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.arghyam.jalsoochak.user.repository.UserUploadRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -23,7 +24,7 @@ public class UploadAuthService {
     private static final String TENANT_CLAIM = "tenant_state_code";
     private static final String SCHEMA_PREFIX = "tenant_";
 
-    private final JwtTokenValidator jwtTokenValidator;
+    private final JwtDecoder jwtDecoder;
     private final UserUploadRepository userUploadRepository;
 
     public int requireStateAdminUserId(String schemaName, String authorizationHeader) {
@@ -119,11 +120,9 @@ public class UploadAuthService {
     private Jwt requireJwt(String authorizationHeader) {
         String token = extractBearerToken(authorizationHeader);
         try {
-            return jwtTokenValidator.decodeAndValidate(token);
+            return jwtDecoder.decode(token);
         } catch (JwtException ex) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired token");
-        } catch (IllegalStateException ex) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, ex.getMessage());
         }
     }
 

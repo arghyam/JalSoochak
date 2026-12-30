@@ -75,9 +75,6 @@ keycloak:
   admin-client-secret: ${KEYCLOAK_ADMIN_CLIENT_SECRET}
   admin-grant-type: client_credentials
 
-  # Public key
-  public-key: ${KEYCLOAK_PUBLIC_KEY:}
-
 staff:
   allowed-update-roles: SECTION_OFFICER,SUB_DIVISIONAL_OFFICER
   managed-password-key: ${STAFF_MANAGED_PASSWORD_KEY}
