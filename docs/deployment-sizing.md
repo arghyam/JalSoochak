@@ -116,9 +116,10 @@ With one replica per service and PostgreSQL's defaults (`max_connections` 100, 3
   `connection-timeout` (30s) and then fail.
 - **WARN `Connection leak detection triggered`:** a connection was out longer than the threshold. That is either
   a leak, or a legitimate long hold that is followed by an INFO when the connection is returned.
-- **Open in view:** every service runs with `spring.jpa.open-in-view` on. After a request's first `@Transactional`
-  call, it keeps that connection until the response is written. Keep slow external calls out of request paths
-  that run a transaction first.
+- **Open in view:** `spring.jpa.open-in-view` is off in user, analytics, scheme and telemetry, so a connection
+  goes back to the pool when its transaction ends. The other services still have it on: there, a request that
+  runs a `@Transactional` call keeps that connection until the response is written. In every service, keep slow
+  external calls out of transactions.
 
 ## Memory
 

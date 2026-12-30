@@ -38,6 +38,8 @@ spring:
       connection-init-sql: SET statement_timeout = ${DB_STATEMENT_TIMEOUT_MS:15000}
 
   jpa:
+    # Open in view would keep a request's connection from its first transaction until the response is written
+    open-in-view: false
     hibernate:
       ddl-auto: none
     properties:
