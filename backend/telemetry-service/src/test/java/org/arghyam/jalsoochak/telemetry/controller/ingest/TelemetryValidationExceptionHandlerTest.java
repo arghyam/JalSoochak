@@ -1,11 +1,13 @@
 package org.arghyam.jalsoochak.telemetry.controller.ingest;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.arghyam.jalsoochak.telemetry.dto.requests.CanonicalReadingRequest;
 import org.arghyam.jalsoochak.telemetry.dto.requests.UpdateReadingRequest;
 import org.arghyam.jalsoochak.telemetry.dto.response.ReadingsApiResponse;
 import org.arghyam.jalsoochak.telemetry.dto.response.TelemetryErrorCode;
 import org.arghyam.jalsoochak.telemetry.event.TelemetryEventPublisher;
-import org.arghyam.jalsoochak.telemetry.service.TelemetrySubmissionAuditService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -17,6 +19,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,7 +29,7 @@ import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 
-import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,7 +38,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 /**
  * Bean-validation and malformed-body handling for the single-tenant readings API.
@@ -52,21 +54,13 @@ class TelemetryValidationExceptionHandlerTest {
     private static final String READINGS_PATH = "/api/v1/telemetry/readings";
 
     @Mock
-    private TelemetrySubmissionAuditService auditService;
-    @Mock
     private TelemetryEventPublisher eventPublisher;
 
     private TelemetryValidationExceptionHandler handler;
 
     @BeforeEach
     void setUp() {
-        handler = new TelemetryValidationExceptionHandler(auditService, eventPublisher);
-        when(auditService.captureForCanonicalReading(any(), any()))
-                .thenReturn(new TelemetrySubmissionAuditService.SubmissionAuditSnapshot(
-                        "****0001", 7L, 1, LocalDate.of(2026, 3, 1)));
-        when(auditService.captureForPhoneAndScheme(any(), any()))
-                .thenReturn(new TelemetrySubmissionAuditService.SubmissionAuditSnapshot(
-                        "****0001", 7L, 1, LocalDate.of(2026, 3, 1)));
+        handler = new TelemetryValidationExceptionHandler(eventPublisher);
     }
 
     private static MockHttpServletRequest request(String servletPath) {
@@ -142,16 +136,41 @@ class TelemetryValidationExceptionHandlerTest {
         }
 
         @Test
-        void handlesAnUpdateReadingTargetThroughThePhoneScopedAudit() {
+        void logsAnUpdateRejectWithItsMaskedPhone() {
             UpdateReadingRequest target = new UpdateReadingRequest();
             target.setPhoneNumber("919999900001");
             target.setCorrelationId("corr-1");
 
-            handler.handleValidation(
-                    validationFailure(target, "confirmedReading", "confirmedReading is required"),
-                    request(READINGS_PATH));
+            assertThat(submissionLine(validationFailure(target, "confirmedReading", "confirmedReading is required")))
+                    .contains("status=FAILED ", "phone=****0001 ", "message=\"confirmedReading is required\"")
+                    .doesNotContain("919999900001");
+        }
 
-            verify(auditService).captureForPhoneAndScheme(eq("919999900001"), isNull());
+        /** Nothing is looked up for a reject, so the submitted scheme codes are what identify the scheme. */
+        @Test
+        void logsAReadingRejectWithTheSubmittedSchemeCodes() {
+            assertThat(submissionLine(validationFailure(canonicalRequest("919999900001", "S-1\nforged", "C-1"),
+                    "readingUrl", "readingUrl is required")))
+                    .contains("phone=****0001 ", "stateSchemeId=S-1 forged ", "centreSchemeId=C-1 ")
+                    .doesNotContain("919999900001", "\n");
+        }
+
+        private String submissionLine(MethodArgumentNotValidException failure) {
+            Logger logger = (Logger) LoggerFactory.getLogger(TelemetryValidationExceptionHandler.class);
+            ListAppender<ILoggingEvent> appender = new ListAppender<>();
+            appender.start();
+            logger.addAppender(appender);
+            try {
+                handler.handleValidation(failure, request(READINGS_PATH));
+            } finally {
+                logger.detachAppender(appender);
+            }
+            List<String> lines = appender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .filter(line -> line.startsWith("reading_submission "))
+                    .toList();
+            assertThat(lines).hasSize(1);
+            return lines.get(0);
         }
 
         @Test
@@ -247,21 +266,9 @@ class TelemetryValidationExceptionHandlerTest {
 
         @Test
         void worksWithoutAnEventPublisherConfigured() {
-            var noPublisher = new TelemetryValidationExceptionHandler(auditService, null);
+            var noPublisher = new TelemetryValidationExceptionHandler(null);
 
             var response = noPublisher.handleValidation(
-                    validationFailure(canonicalRequest("919999900001", "S-1", null),
-                            "phoneNumber", "phoneNumber is required"),
-                    request(READINGS_PATH));
-
-            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        }
-
-        @Test
-        void worksWithoutAnAuditServiceConfigured() {
-            var noAudit = new TelemetryValidationExceptionHandler(null, eventPublisher);
-
-            var response = noAudit.handleValidation(
                     validationFailure(canonicalRequest("919999900001", "S-1", null),
                             "phoneNumber", "phoneNumber is required"),
                     request(READINGS_PATH));

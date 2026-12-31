@@ -1259,13 +1259,15 @@ public class MeterReadingConversationService {
     private CreateReadingResponse rejectedManualReading(String message,
                                                         String languageKey,
                                                         String correlationId,
-                                                        BigDecimal manualReadingValue) {
+                                                        BigDecimal manualReadingValue,
+                                                        Long schemeId) {
         return CreateReadingResponse.builder()
                 .success(false)
                 .message(localizationService.localizeMessage(message, languageKey))
                 .qualityStatus("REJECTED")
                 .correlationId(correlationId)
                 .meterReading(manualReadingValue)
+                .schemeId(schemeId)
                 .build();
     }
 
@@ -1275,7 +1277,8 @@ public class MeterReadingConversationService {
      */
     private CreateReadingResponse readingBelowPrevious(ReadingBelowPreviousGuard.Rejection rejection,
                                                        String languageKey,
-                                                       String correlationId) {
+                                                       String correlationId,
+                                                       Long schemeId) {
         return CreateReadingResponse.builder()
                 .success(false)
                 .message(messageResolver.get(ConversationMessageCode.READING_BELOW_PREVIOUS_WITH_VALUES, languageKey,
@@ -1285,6 +1288,7 @@ public class MeterReadingConversationService {
                 .correlationId(correlationId)
                 .meterReading(rejection.submitted())
                 .lastConfirmedReading(rejection.previous())
+                .schemeId(schemeId)
                 .build();
     }
 
@@ -1323,6 +1327,8 @@ public class MeterReadingConversationService {
     }
 
     public CreateReadingResponse manualReadingMessage(ManualReadingRequest request) {
+        // schemeId is captured by lambdas, so the catch block reads this one.
+        Long resolvedSchemeId = null;
         try {
             if (request.getContactId() == null || request.getContactId().isBlank()) {
                 throw new IllegalStateException("contactId is required");
@@ -1350,6 +1356,7 @@ public class MeterReadingConversationService {
             String languageKey = localizationService.normalizeLanguageKey(operatorContextService.resolveOperatorLanguage(operatorWithSchema, tenantId));
 
             Long schemeId = conversationSchemeResolver.require(operatorWithSchema);
+            resolvedSchemeId = schemeId;
             List<Long> analyticsUserIds = resolveAnalyticsUserIds(
                     operatorWithSchema.schemaName(),
                     schemeId,
@@ -1396,7 +1403,8 @@ public class MeterReadingConversationService {
             switch (outcome) {
                 case CaptureOutcome.Captured(CapturedReading reading) -> captured = reading;
                 case CaptureOutcome.Rejected rejected -> {
-                    return rejectedManualReading(rejected.message(), languageKey, correlationId, manualReadingValue);
+                    return rejectedManualReading(rejected.message(), languageKey, correlationId, manualReadingValue,
+                            schemeId);
                 }
                 case CaptureOutcome.Retry retry ->
                         throw new IllegalStateException("A submitted value is never retried");
@@ -1445,7 +1453,7 @@ public class MeterReadingConversationService {
                                     .orElse(null))
                             .build());
             if (belowPrevious.isPresent()) {
-                return readingBelowPrevious(belowPrevious.get(), languageKey, correlationId);
+                return readingBelowPrevious(belowPrevious.get(), languageKey, correlationId, schemeId);
             }
 
             // Tenant-configured water supply threshold validation (relative to WATER_NORM).
@@ -1576,6 +1584,7 @@ public class MeterReadingConversationService {
                                 .correlationId(correlationId)
                                 .meterReading(effectiveConfirmedReading)
                                 .lastConfirmedReading(previousConfirmed)
+                                .schemeId(schemeId)
                                 .build();
                     }
                 }
@@ -1595,7 +1604,7 @@ public class MeterReadingConversationService {
                         () -> rowTheManualValueReplaces(operatorWithSchema, schemeId, pendingOpt, today), write);
                 if (written.isEmpty()) {
                     return rejectedManualReading(
-                            PduDayLimit.EXCEEDED.message(), languageKey, correlationId, manualReadingValue);
+                            PduDayLimit.EXCEEDED.message(), languageKey, correlationId, manualReadingValue, schemeId);
                 }
                 manualReadingRow = written.get();
             } else {
@@ -1722,6 +1731,7 @@ public class MeterReadingConversationService {
                     .correlationId(correlationId)
                     .meterReading(manualReadingValue)
                     .qualityStatus("CONFIRMED")
+                    .schemeId(schemeId)
                     .build();
 
             String reading = manualReadingValue.stripTrailingZeros().toPlainString();
@@ -1744,6 +1754,7 @@ public class MeterReadingConversationService {
                     .message(descriptiveMessage)
                     .qualityStatus("REJECTED")
                     .correlationId(request.getContactId())
+                    .schemeId(resolvedSchemeId)
                     .build();
         }
     }
@@ -1893,6 +1904,8 @@ public class MeterReadingConversationService {
     }
 
     public CreateReadingResponse updatePreviousReadingMessage(UpdatedPreviousReadingRequest request) {
+        // schemeId is captured by lambdas, so the catch block reads this one.
+        Long resolvedSchemeId = null;
         try {
             if (request.getContactId() == null || request.getContactId().isBlank()) {
                 throw new IllegalStateException("contactId is required");
@@ -1921,6 +1934,7 @@ public class MeterReadingConversationService {
             );
 
             Long schemeId = conversationSchemeResolver.require(operatorWithSchema);
+            resolvedSchemeId = schemeId;
 
             LocalDate today = ReadingTime.today();
 
@@ -1932,6 +1946,7 @@ public class MeterReadingConversationService {
                         .message(messageResolver.get(ConversationMessageCode.NO_PREVIOUS_READING, languageKey))
                         .qualityStatus("REJECTED")
                         .correlationId(request.getContactId())
+                        .schemeId(schemeId)
                         .build();
             }
             TelemetryLatestFlowReadingRecord targetDayRecord = targetDayRecordOpt.get();
@@ -1945,7 +1960,8 @@ public class MeterReadingConversationService {
                     MeterRegister.of(targetDayRecord.submittedUnit()), readingValue, null)) {
                 case CaptureOutcome.Captured(CapturedReading correction) -> captured = correction;
                 case CaptureOutcome.Rejected rejected -> {
-                    return rejectedManualReading(rejected.message(), languageKey, request.getContactId(), readingValue);
+                    return rejectedManualReading(rejected.message(), languageKey, request.getContactId(), readingValue,
+                            schemeId);
                 }
                 case CaptureOutcome.Retry retry ->
                         throw new IllegalStateException("A submitted value is never retried");
@@ -1968,7 +1984,7 @@ public class MeterReadingConversationService {
                             .path(ReadingBelowPreviousGuard.Path.WHATSAPP_UPDATE_PREVIOUS)
                             .build());
             if (belowPrevious.isPresent()) {
-                return readingBelowPrevious(belowPrevious.get(), languageKey, request.getContactId());
+                return readingBelowPrevious(belowPrevious.get(), languageKey, request.getContactId(), schemeId);
             }
 
             // A hand-typed correction moves confirmed_reading only. This used to call
@@ -1994,7 +2010,7 @@ public class MeterReadingConversationService {
                 if (pduDayLimit.writeWithinLimit(operatorWithSchema.schemaName(), schemeId,
                         targetDayRecord.readingDate(), correctedReading, targetDayRecord::id, write).isEmpty()) {
                     return rejectedManualReading(
-                            PduDayLimit.EXCEEDED.message(), languageKey, request.getContactId(), readingValue);
+                            PduDayLimit.EXCEEDED.message(), languageKey, request.getContactId(), readingValue, schemeId);
                 }
             } else {
                 write.get();
@@ -2016,6 +2032,7 @@ public class MeterReadingConversationService {
                     .qualityStatus("CONFIRMED")
                     .correlationId(correlationId)
                     .meterReading(correctedReading)
+                    .schemeId(schemeId)
                     .build();
         } catch (Exception e) {
             logFailure("Error updating previous day reading", request.getContactId(), e);
@@ -2030,6 +2047,7 @@ public class MeterReadingConversationService {
                     .message(descriptiveMessage)
                     .qualityStatus("REJECTED")
                     .correlationId(request.getContactId())
+                    .schemeId(resolvedSchemeId)
                     .build();
         }
     }

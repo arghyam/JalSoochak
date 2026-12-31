@@ -860,8 +860,10 @@ public class BfmReadingService {
                 .findLatestFlowReadingByOperator(schemaName, operator.id())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, OPERATOR_LOOKUP_MISS));
 
-        return applyConfirmedReadingCorrection(
+        CreateReadingResponse response = applyConfirmedReadingCorrection(
                 schemaName, latestReading, confirmedReading, readingUnit, operator.id(), operator.tenantId());
+        response.setSchemeId(latestReading.schemeId());
+        return response;
     }
 
     private CreateReadingResponse updateConfirmedReadingByCorrelationId(String correlationId,
@@ -893,13 +895,15 @@ public class BfmReadingService {
             eventTenantId = tenantId;
         }
 
-        return applyConfirmedReadingCorrection(
+        CreateReadingResponse response = applyConfirmedReadingCorrection(
                 schemaName,
                 reading,
                 confirmedReading,
                 readingUnit,
                 reading.createdBy() != null ? reading.createdBy() : 1L,
                 eventTenantId);
+        response.setSchemeId(reading.schemeId());
+        return response;
     }
 
     /**

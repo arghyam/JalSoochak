@@ -43,8 +43,7 @@ import java.util.stream.Collectors;
  * {@link UpdateYesterdayFinalReadingBySchemeResponse} envelope.
  *
  * <p>Each attempt the handler sees is audited as a {@code reading_submission} line, like the other
- * reading routes, marked {@code channel=WEB} and naming the officer by token subject. It is kept out
- * of {@code TelemetrySubmissionAuditService}, whose daily count is of operators who submitted.
+ * reading routes, marked {@code channel=WEB} and naming the officer by token subject.
  */
 @RestController
 @RequestMapping(SecurityConfig.STAFF_BASE_PATH)

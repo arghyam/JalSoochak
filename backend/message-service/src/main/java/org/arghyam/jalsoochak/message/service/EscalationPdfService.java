@@ -1,6 +1,7 @@
 package org.arghyam.jalsoochak.message.service;
 
 import org.arghyam.jalsoochak.message.dto.OperatorEscalationDetail;
+import org.arghyam.jalsoochak.message.report.render.ReportPdfCanvas;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -34,6 +35,8 @@ public class EscalationPdfService {
 
     private static final float MARGIN = 50f;
     private static final float LINE_HEIGHT = 15f;
+    /** The number line, seven fields and a blank line. */
+    private static final float OPERATOR_BLOCK_HEIGHT = 9 * LINE_HEIGHT;
     private static final float PAGE_WIDTH = PDRectangle.A4.getWidth();
     private static final float PAGE_HEIGHT = PDRectangle.A4.getHeight();
     private static final float CONTENT_WIDTH = PAGE_WIDTH - 2 * MARGIN;
@@ -69,49 +72,26 @@ public class EscalationPdfService {
             PDType1Font boldFont = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
             PDType1Font regularFont = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
 
-            // Track current page and Y position
-            PDPage page = new PDPage(PDRectangle.A4);
-            doc.addPage(page);
-            PDPageContentStream cs = new PDPageContentStream(doc, page);
-            float y = PAGE_HEIGHT - MARGIN;
-
-            // Title
-            y = writeLine(cs, boldFont, 14,
-                    String.format("Jalmitra Escalations — %s — %s Officer: %s",
-                            dateStr, roleLabel, officerName),
-                    MARGIN, y);
-            y -= LINE_HEIGHT;
-
-            for (int i = 0; i < operators.size(); i++) {
-                OperatorEscalationDetail op = operators.get(i);
-
-                // Check if we need a new page (7 lines per operator + 2 spacing)
-                if (y < MARGIN + 9 * LINE_HEIGHT) {
-                    cs.close();
-                    page = new PDPage(PDRectangle.A4);
-                    doc.addPage(page);
-                    cs = new PDPageContentStream(doc, page);
-                    y = PAGE_HEIGHT - MARGIN;
+            int next = 0;
+            do {
+                PDPage page = new PDPage(PDRectangle.A4);
+                doc.addPage(page);
+                try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                    float y = PAGE_HEIGHT - MARGIN;
+                    if (next == 0) {
+                        y = writeLine(cs, boldFont, 14,
+                                String.format("Jalmitra Escalations — %s — %s Officer: %s",
+                                        dateStr, roleLabel, officerName),
+                                MARGIN, y);
+                        y -= LINE_HEIGHT;
+                    }
+                    while (next < operators.size() && y >= MARGIN + OPERATOR_BLOCK_HEIGHT) {
+                        y = writeOperator(cs, boldFont, regularFont, next + 1, operators.get(next), y);
+                        next++;
+                    }
                 }
+            } while (next < operators.size());
 
-                y = writeLine(cs, boldFont, 11, (i + 1) + ".", MARGIN, y);
-                y = writeLabelValue(cs, boldFont, regularFont, "   Name:", op.getName(), y);
-                y = writeLabelValue(cs, boldFont, regularFont, "   Phone Number:", op.getPhoneNumber(), y);
-                y = writeLabelValue(cs, boldFont, regularFont, "   Scheme Name:", op.getSchemeName(), y);
-                y = writeLabelValue(cs, boldFont, regularFont, "   Scheme ID:", op.getSchemeId(), y);
-                y = writeLabelValue(cs, boldFont, regularFont, "   SO Name:", op.getSoName(), y);
-                String daysMissedText = op.getConsecutiveDaysMissed() != null
-                        ? String.valueOf(op.getConsecutiveDaysMissed()) : "Never";
-                y = writeLabelValue(cs, boldFont, regularFont, "   Consecutive Days Missed:",
-                        daysMissedText, y);
-                // The latest reading on any channel; the event field keeps its legacy BFM name.
-                String lastReadingDate = (op.getLastRecordedBfmDate() == null || op.getLastRecordedBfmDate().isBlank())
-                        ? "Never" : op.getLastRecordedBfmDate();
-                y = writeLabelValue(cs, boldFont, regularFont, "   Last Recorded Reading Date:", lastReadingDate, y);
-                y -= LINE_HEIGHT;
-            }
-
-            cs.close();
             doc.save(filePath.toFile());
         }
 
@@ -119,12 +99,30 @@ public class EscalationPdfService {
         return filename;
     }
 
+    private float writeOperator(PDPageContentStream cs, PDType1Font boldFont, PDType1Font regularFont,
+                                int number, OperatorEscalationDetail op, float y) throws IOException {
+        y = writeLine(cs, boldFont, 11, number + ".", MARGIN, y);
+        y = writeLabelValue(cs, boldFont, regularFont, "   Name:", op.getName(), y);
+        y = writeLabelValue(cs, boldFont, regularFont, "   Phone Number:", op.getPhoneNumber(), y);
+        y = writeLabelValue(cs, boldFont, regularFont, "   Scheme Name:", op.getSchemeName(), y);
+        y = writeLabelValue(cs, boldFont, regularFont, "   Scheme ID:", op.getSchemeId(), y);
+        y = writeLabelValue(cs, boldFont, regularFont, "   SO Name:", op.getSoName(), y);
+        String daysMissedText = op.getConsecutiveDaysMissed() != null
+                ? String.valueOf(op.getConsecutiveDaysMissed()) : "Never";
+        y = writeLabelValue(cs, boldFont, regularFont, "   Consecutive Days Missed:", daysMissedText, y);
+        // The latest reading on any channel; the event field keeps its legacy BFM name.
+        String lastReadingDate = (op.getLastRecordedBfmDate() == null || op.getLastRecordedBfmDate().isBlank())
+                ? "Never" : op.getLastRecordedBfmDate();
+        y = writeLabelValue(cs, boldFont, regularFont, "   Last Recorded Reading Date:", lastReadingDate, y);
+        return y - LINE_HEIGHT;
+    }
+
     private float writeLine(PDPageContentStream cs, PDType1Font font, float size,
                              String text, float x, float y) throws IOException {
         cs.beginText();
         cs.setFont(font, size);
         cs.newLineAtOffset(x, y);
-        cs.showText(text != null ? text : "");
+        cs.showText(ReportPdfCanvas.sanitize(font, text));
         cs.endText();
         return y - LINE_HEIGHT;
     }
@@ -143,7 +141,7 @@ public class EscalationPdfService {
         cs.beginText();
         cs.setFont(regularFont, 10);
         cs.newLineAtOffset(MARGIN + labelWidth, y);
-        cs.showText(value != null ? value : "");
+        cs.showText(ReportPdfCanvas.sanitize(regularFont, value));
         cs.endText();
         return y - LINE_HEIGHT;
     }

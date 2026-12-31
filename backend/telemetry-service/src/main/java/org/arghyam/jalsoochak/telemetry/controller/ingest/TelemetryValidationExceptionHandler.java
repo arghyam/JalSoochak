@@ -9,7 +9,7 @@ import org.arghyam.jalsoochak.telemetry.dto.response.ReadingsApiResponse;
 import org.arghyam.jalsoochak.telemetry.dto.response.ReadingsDataResponse;
 import org.arghyam.jalsoochak.telemetry.dto.response.TelemetryErrorCode;
 import org.arghyam.jalsoochak.telemetry.event.TelemetryEventPublisher;
-import org.arghyam.jalsoochak.telemetry.service.TelemetrySubmissionAuditService;
+import org.arghyam.jalsoochak.telemetry.util.ReadingTime;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -20,8 +20,6 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-import java.time.LocalDate;
-import org.arghyam.jalsoochak.telemetry.util.ReadingTime;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -51,7 +49,6 @@ public class TelemetryValidationExceptionHandler {
     private static final String READINGS_PATH_TRAILING_SLASH = READINGS_PATH + "/";
     private static final String API_KEY_HEADER = "X-Api-Key";
 
-    private final TelemetrySubmissionAuditService telemetrySubmissionAuditService;
     // REPORTED-METRIC: optional (may be null in unit tests); publishes pre-anomaly rejects for the
     // "reported" scheme counts. Remove this field + publishSubmissionRejected(...) to revert.
     private final TelemetryEventPublisher telemetryEventPublisher;
@@ -170,30 +167,27 @@ public class TelemetryValidationExceptionHandler {
                                               Object target,
                                               MethodArgumentNotValidException ex,
                                               String message) {
-        TelemetrySubmissionAuditService.SubmissionAuditSnapshot audit = auditSnapshot(target);
         log.info(
-                "reading_validation_rejected method={} api={} status={} phone={} submittedPhone={} schemeId={} dailyUniqueUserCount={} date={} fields=\"{}\" message=\"{}\" request={}",
+                "reading_validation_rejected method={} api={} status={} phone={} date={} fields=\"{}\" message=\"{}\" request={}",
                 requestMethod(request),
                 requestPath(request),
                 "FAILED",
-                audit.maskedPhone(),
                 submittedPhone(target),
-                audit.schemeId(),
-                audit.dailyUniqueUserCount(),
-                audit.date(),
+                ReadingTime.today(),
                 validationFields(ex),
                 sanitizeLogMessage(message),
                 summarizeTarget(target)
         );
+        // No lookup is spent on a refused request, so the submitted scheme codes identify the scheme.
+        CanonicalReadingRequest reading = target instanceof CanonicalReadingRequest canonical ? canonical : null;
         log.info(
-                "reading_submission api={} status={} phone={} submittedPhone={} schemeId={} dailyUniqueUserCount={} date={} message=\"{}\"",
+                "reading_submission api={} status={} phone={} stateSchemeId={} centreSchemeId={} date={} message=\"{}\"",
                 requestPath(request),
                 "FAILED",
-                audit.maskedPhone(),
                 submittedPhone(target),
-                audit.schemeId(),
-                audit.dailyUniqueUserCount(),
-                audit.date(),
+                sanitizeLogValue(reading != null ? reading.getStateSchemeId() : null),
+                sanitizeLogValue(reading != null ? reading.getCentreSchemeId() : null),
+                ReadingTime.today(),
                 sanitizeLogMessage(message)
         );
         // Raw phone numbers are PII and must never appear in INFO/WARN/ERROR logs. Expose them only at
@@ -230,16 +224,6 @@ public class TelemetryValidationExceptionHandler {
                                                // The field stays for callers that DO have a resolvable phone to hash.
                 sanitizeLogMessage(reason)
         );
-    }
-
-    private TelemetrySubmissionAuditService.SubmissionAuditSnapshot auditSnapshot(Object target) {
-        if (telemetrySubmissionAuditService != null && target instanceof CanonicalReadingRequest request) {
-            return telemetrySubmissionAuditService.captureForCanonicalReading(request, null);
-        }
-        if (telemetrySubmissionAuditService != null && target instanceof UpdateReadingRequest request) {
-            return telemetrySubmissionAuditService.captureForPhoneAndScheme(request.getPhoneNumber(), null);
-        }
-        return new TelemetrySubmissionAuditService.SubmissionAuditSnapshot("unknown", null, 0, LocalDate.now(ReadingTime.ZONE));
     }
 
     private String validationMessage(MethodArgumentNotValidException ex) {

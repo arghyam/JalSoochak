@@ -1,5 +1,6 @@
 package org.arghyam.jalsoochak.telemetry.kafka;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -34,8 +35,12 @@ public class KafkaConsumer {
             Integer tenantId = tenantIdNode.asInt();
             tenantConfigRepository.invalidateTenantConfigCache(tenantId);
             log.info("[telemetry-service] Invalidated tenant config cache [tenantId={}]", tenantId);
+        } catch (JsonProcessingException e) {
+            // Type only: Jackson's message quotes the payload.
+            log.warn("[telemetry-service] tenant-service-topic message is not valid JSON, skipping [error={}]",
+                    e.getClass().getSimpleName());
         } catch (Exception e) {
-            log.warn("[telemetry-service] Failed to process tenant-service-topic message: {}", e.getMessage());
+            log.warn("[telemetry-service] Failed to process tenant-service-topic message: {}", e.getMessage(), e);
         }
     }
 }

@@ -118,7 +118,7 @@ fails rather than store plaintext.
 
 | Item | Why |
 | --- | --- |
-| Re-aggregation surviving a pod restart | The background re-aggregation after a reassignment is in memory. If the pod dies mid-queue, the WARN names the range, and `ANALYTICS_AGG_BACKFILL_*` re-runs it. Only matters with `ANALYTICS_READ_FROM_AGGREGATES` on. |
+| Re-aggregation surviving a pod restart | The background re-aggregation after a reassignment is in memory. If the pod stops mid-queue, a WARN names the unfinished dates (after a crash, only the `[aggregation-refresh] queued` lines do), and `ANALYTICS_AGG_BACKFILL_*` re-runs them. Only matters with `ANALYTICS_READ_FROM_AGGREGATES` on. |
 | `fact_submission_activity_hourly_table` | Not keyed by scheme, so a reassignment does not change it |
 | Creating LGD nodes | JJM does not hold the national `lgd_code`, so LGD nodes stay match-only. |
 | Reviving archived schemes or unblocked users | Not needed: JJM confirmed archives and blocks are permanent. |

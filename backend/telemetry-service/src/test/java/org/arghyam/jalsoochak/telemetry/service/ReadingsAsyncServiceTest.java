@@ -1,5 +1,8 @@
 package org.arghyam.jalsoochak.telemetry.service;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.arghyam.jalsoochak.telemetry.dto.requests.MeterImageWebhookRequest;
 import org.arghyam.jalsoochak.telemetry.dto.response.CreateReadingResponse;
 import org.arghyam.jalsoochak.telemetry.provider.whatsapp.ConversationResumeGateway;
@@ -11,6 +14,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.util.concurrent.Executor;
@@ -76,6 +80,28 @@ class ReadingsAsyncServiceTest {
         service().enqueueProcessAndResume(request(), JOB_ID);
 
         verify(conversationResumeGateway).resumeReadingsFlow(CONTACT, JOB_ID, processed);
+    }
+
+    /** The ACCEPTED line can't name the scheme, so this one does; the job id joins the two. */
+    @Test
+    void logsTheSchemeWithTheJobIdOnceProcessed() {
+        when(imageWorkflowService.processImage(any()))
+                .thenReturn(CreateReadingResponse.builder().success(true).schemeId(7L).build());
+        Logger logger = (Logger) LoggerFactory.getLogger(ReadingsAsyncService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            service().enqueueProcessAndResume(request(), JOB_ID);
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .filteredOn(line -> line.startsWith("readings_whatsapp async_processed "))
+                .singleElement()
+                .satisfies(line -> assertThat(line).contains("jobId=job-1 ", "schemeId=7 ").doesNotContain(CONTACT));
     }
 
     @Test

@@ -26,7 +26,6 @@ import org.arghyam.jalsoochak.telemetry.service.ConversationSelectionService;
 import org.arghyam.jalsoochak.telemetry.service.MeterImageWorkflowService;
 import org.arghyam.jalsoochak.telemetry.service.MeterReadingConversationService;
 import org.arghyam.jalsoochak.telemetry.service.TelemetryApiKeyService;
-import org.arghyam.jalsoochak.telemetry.service.TelemetrySubmissionAuditService;
 import org.arghyam.jalsoochak.telemetry.service.WelcomeMessageService;
 import org.arghyam.jalsoochak.telemetry.validation.ReadingUrlTestValidation;
 import org.junit.jupiter.api.AfterAll;
@@ -46,7 +45,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.method.ControllerAdviceBean;
 
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -60,7 +58,6 @@ import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -113,8 +110,6 @@ class ControllerAdviceBindingTest {
     @Mock
     private BfmReadingService bfmReadingService;
     @Mock
-    private TelemetrySubmissionAuditService auditService;
-    @Mock
     private TelemetryEventPublisher eventPublisher;
     @Mock
     private WelcomeMessageService welcomeMessageService;
@@ -132,7 +127,7 @@ class ControllerAdviceBindingTest {
         adviceContext.registerBean(WebhookValidationExceptionHandler.class,
                 WebhookValidationExceptionHandler::new);
         adviceContext.registerBean(TelemetryValidationExceptionHandler.class,
-                () -> new TelemetryValidationExceptionHandler(null, null));
+                () -> new TelemetryValidationExceptionHandler(null));
         adviceContext.refresh();
         adviceBeans = ControllerAdviceBean.findAnnotatedBeans(adviceContext);
     }
@@ -144,10 +139,6 @@ class ControllerAdviceBindingTest {
 
     @BeforeEach
     void setUp() {
-        when(auditService.captureForCanonicalReading(any(), any()))
-                .thenReturn(new TelemetrySubmissionAuditService.SubmissionAuditSnapshot(
-                        "****0001", 7L, 1, LocalDate.of(2026, 3, 1)));
-
         ReadingRequestMapperRegistry registry = new ReadingRequestMapperRegistry(List.of(
                 new CanonicalReadingRequestMapper(JsonMapper.builder().addModule(new JavaTimeModule()).build())));
         mockMvc = MockMvcBuilders.standaloneSetup(
@@ -162,7 +153,7 @@ class ControllerAdviceBindingTest {
                 .setValidator(ReadingUrlTestValidation.springValidator())
                 .setControllerAdvice(
                         new WebhookValidationExceptionHandler(),
-                        new TelemetryValidationExceptionHandler(auditService, eventPublisher))
+                        new TelemetryValidationExceptionHandler(eventPublisher))
                 .build();
     }
 
@@ -276,7 +267,6 @@ class ControllerAdviceBindingTest {
         // The reported-scheme KPI: a validation reject still counts the scheme as having reported.
         verify(eventPublisher).publishSubmissionRejected(
                 isNull(), eq("S-1"), isNull(), isNull(), startsWith("validation: "));
-        verify(auditService).captureForCanonicalReading(any(), isNull());
 
         List<String> rejectLines = appender.list.stream()
                 .map(ILoggingEvent::getFormattedMessage)
@@ -285,7 +275,7 @@ class ControllerAdviceBindingTest {
         assertThat(rejectLines)
                 .singleElement()
                 .satisfies(line -> assertThat(line)
-                        .contains("phone=****0001", "schemeId=7")
+                        .contains("phone=**** ", "stateSchemeId=S-1")
                         .doesNotContain("91XXXXXXXXXX"));
     }
 
@@ -319,7 +309,7 @@ class ControllerAdviceBindingTest {
                 .andExpect(jsonPath("$.data.errorCode").value("MALFORMED_REQUEST"))
                 .andExpect(jsonPath("$.message").doesNotExist());
 
-        verifyNoInteractions(eventPublisher, auditService);
+        verifyNoInteractions(eventPublisher);
     }
 
     private static Set<Class<?>> advicesFor(Class<?> controller) {

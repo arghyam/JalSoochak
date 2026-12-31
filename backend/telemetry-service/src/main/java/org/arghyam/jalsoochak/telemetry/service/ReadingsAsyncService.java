@@ -89,9 +89,10 @@ public class ReadingsAsyncService {
 
         try {
             result = imageWorkflowService.processImage(request);
-            log.info("readings_whatsapp async_processed jobId={} contact={} result={}",
+            log.info("readings_whatsapp async_processed jobId={} contact={} schemeId={} result={}",
                     jobId,
                     maskPhone(contactId),
+                    result != null ? result.getSchemeId() : null,
                     summarizeCreateReadingResponse(result));
         } catch (Exception e) {
             log.error("Unhandled exception while processing readings for contactId {} (jobId={}): {}",

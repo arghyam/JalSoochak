@@ -167,6 +167,7 @@ class MeterReadingConversationServiceManualReadingTest {
 
         assertNotNull(resp);
         assertEquals(true, resp.isSuccess());
+        assertEquals(10L, resp.getSchemeId());
         assertEquals("CONFIRMED", resp.getQualityStatus());
         assertEquals(new BigDecimal("123"), resp.getMeterReading());
         assertEquals("bfm-1", resp.getCorrelationId());
@@ -476,6 +477,7 @@ class MeterReadingConversationServiceManualReadingTest {
 
         assertNotNull(resp);
         assertEquals(false, resp.isSuccess());
+        assertEquals(10L, resp.getSchemeId());
         assertEquals("REJECTED", resp.getQualityStatus());
 
         verify(telemetryTenantRepository).createTenantAnomalyRecord(
@@ -641,6 +643,7 @@ class MeterReadingConversationServiceManualReadingTest {
 
         assertNotNull(resp);
         assertEquals(false, resp.isSuccess());
+        assertEquals(10L, resp.getSchemeId());
         // No anomaly, no escalation, no confirmation template lookup once the reading did not land.
         verify(telemetryTenantRepository, never()).createTenantAnomalyRecord(anyString(), any());
         verify(telemetryTenantRepository, never()).applyConfirmedReadingSource(anyString(), anyLong(), anyInt(), any());
@@ -1020,6 +1023,7 @@ class MeterReadingConversationServiceManualReadingTest {
                 .build());
 
         assertEquals(false, resp.isSuccess());
+        assertEquals(10L, resp.getSchemeId());
         assertEquals("REJECTED", resp.getQualityStatus());
         assertEquals("localised", resp.getMessage());
         verify(telemetryTenantRepository, never()).updateConfirmedReading(anyString(), anyLong(), any(), anyLong(), any(), any(), any());
@@ -1106,6 +1110,7 @@ class MeterReadingConversationServiceManualReadingTest {
                 .build());
 
         assertEquals(false, resp.isSuccess());
+        assertEquals(10L, resp.getSchemeId());
         assertEquals("REJECTED", resp.getQualityStatus());
         assertEquals("localised", resp.getMessage());
         // The value is written over today's row, so that row's old minutes don't count.
@@ -1250,6 +1255,7 @@ class MeterReadingConversationServiceManualReadingTest {
                 .build());
 
         assertEquals(false, resp.isSuccess());
+        assertEquals(10L, resp.getSchemeId());
         assertEquals("REJECTED", resp.getQualityStatus());
         assertEquals(TelemetryErrorCode.READING_BELOW_PREVIOUS, resp.getErrorCode());
         assertEquals("Reading cannot be less than previous confirmed reading. "

@@ -76,7 +76,8 @@ public class GlificAuthService {
             renewalToken = requireNonBlankToken(tokenData, "renewal_token", "login");
             log.info("[WhatsAppAuth] Login successful, access token acquired");
         } catch (Exception e) {
-            log.error("[WhatsAppAuth] Login failed; verify Glific credentials. WhatsApp flows will remain disabled. Error: {}", e.getMessage());
+            log.error("[WhatsAppAuth] Login failed; verify Glific credentials. WhatsApp flows will remain disabled. Error: {}",
+                    e.getMessage(), e);
             // Do not rethrow; let the context initialization finish.
         }
     }

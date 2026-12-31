@@ -533,6 +533,7 @@ class MeterImageWorkflowServiceCanonicalReadingTest {
         CreateReadingResponse response = service.processCanonicalReading(request, 22);
 
         assertEquals(false, response.isSuccess());
+        assertEquals(30244993L, response.getSchemeId());
         verify(bfmReadingService, never())
                 .createReading(any(), anyString(), any(), anyString(), anyBoolean(), any());
     }
@@ -671,6 +672,7 @@ class MeterImageWorkflowServiceCanonicalReadingTest {
 
         assertNotNull(response);
         assertTrue(response.isSuccess());
+        assertEquals(55555L, response.getSchemeId());
 
         ArgumentCaptor<CreateReadingRequest> requestCaptor = ArgumentCaptor.forClass(CreateReadingRequest.class);
         verify(bfmReadingService).createReading(requestCaptor.capture(), anyString(), any(), anyString(), anyBoolean(), any(OcrRetryMode.class));
@@ -857,6 +859,7 @@ class MeterImageWorkflowServiceCanonicalReadingTest {
 
         assertNotNull(response);
         assertFalse(response.isSuccess());
+        assertNull(response.getSchemeId());
         assertEquals("REJECTED", response.getQualityStatus());
         assertEquals(TelemetryErrorCode.OPERATOR_NOT_MAPPED_TO_SCHEME, response.getErrorCode());
         verify(telemetryTenantRepository, never()).getOrCreatePlaceholderScheme(anyString(), any(), any());

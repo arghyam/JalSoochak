@@ -7,6 +7,8 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.File;
@@ -188,6 +190,59 @@ class EscalationPdfServiceTest {
     }
 
     @Test
+    void generate_startsANewPageAfterEveryFiveOperators() throws Exception {
+        List<OperatorEscalationDetail> operators = new ArrayList<>();
+        for (int i = 1; i <= 12; i++) {
+            operators.add(buildOperator("Operator-" + i + "-end", "S", 3, "2024-01-01"));
+        }
+
+        String filename = service.generate(operators, 1, "SO Multi", "SECTION_OFFICER", "test-corr-id");
+
+        assertThat(extractText(tempDir.resolve(filename), 1))
+                .contains("Jalmitra Escalations", "Operator-1-end", "Operator-5-end").doesNotContain("Operator-6-end");
+        assertThat(extractText(tempDir.resolve(filename), 2))
+                .contains("Operator-6-end", "Operator-10-end")
+                .doesNotContain("Jalmitra Escalations", "Operator-11-end");
+        assertThat(extractText(tempDir.resolve(filename), 3)).contains("Operator-11-end", "Operator-12-end");
+    }
+
+    @Test
+    void generate_writesOnlyTheTitle_whenThereAreNoOperators() throws Exception {
+        String filename = service.generate(List.of(), 1, "SO Verma", "SECTION_OFFICER", "test-corr-id");
+
+        assertThat(extractText(tempDir.resolve(filename))).contains("SO Verma").doesNotContain("Name:");
+    }
+
+    /** Hindi, Assamese, a zero-width joiner and the rupee sign: none has a glyph in Helvetica. */
+    @ParameterizedTest
+    @ValueSource(strings = {"\u0930\u093E\u092E", "\u09F0\u09BE\u09AE", "\u200D", "\u20B9"})
+    void generate_writesAQuestionMarkForCharactersTheFontCannotDraw(String undrawable) throws Exception {
+        String replaced = "?".repeat(undrawable.length());
+        OperatorEscalationDetail op = OperatorEscalationDetail.builder()
+                .name("Op " + undrawable).phoneNumber("919000000001")
+                .schemeName("Scheme " + undrawable).schemeId("Id " + undrawable).soName("SO " + undrawable)
+                .consecutiveDaysMissed(3).lastRecordedBfmDate("2024-01-01")
+                .build();
+
+        String filename = service.generate(List.of(op), 1, "Officer " + undrawable, "Role " + undrawable,
+                "test-corr-id");
+
+        assertThat(extractText(tempDir.resolve(filename))).contains("Op " + replaced, "Scheme " + replaced,
+                "Id " + replaced, "SO " + replaced, "Officer " + replaced, "Role " + replaced);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\t", "\n", "\r"})
+    void generate_writesASpaceForTabsAndLineBreaks(String whitespace) throws Exception {
+        List<OperatorEscalationDetail> operators =
+                List.of(buildOperator("Ramesh" + whitespace + "Kumar", "S", 3, "2024-01-01"));
+
+        String filename = service.generate(operators, 1, "SO Verma", "SECTION_OFFICER", "test-corr-id");
+
+        assertThat(extractText(tempDir.resolve(filename))).contains("Ramesh Kumar");
+    }
+
+    @Test
     void generate_createsReportDirectory_whenItDoesNotExist() throws Exception {
         Path subDir = tempDir.resolve("nested/reports/");
         ReflectionTestUtils.setField(service, "reportDir", subDir.toString() + "/");
@@ -235,6 +290,15 @@ class EscalationPdfServiceTest {
     private String extractText(Path pdfPath) throws Exception {
         try (PDDocument doc = Loader.loadPDF(pdfPath.toFile())) {
             return new PDFTextStripper().getText(doc);
+        }
+    }
+
+    private String extractText(Path pdfPath, int page) throws Exception {
+        try (PDDocument doc = Loader.loadPDF(pdfPath.toFile())) {
+            PDFTextStripper stripper = new PDFTextStripper();
+            stripper.setStartPage(page);
+            stripper.setEndPage(page);
+            return stripper.getText(doc);
         }
     }
 }

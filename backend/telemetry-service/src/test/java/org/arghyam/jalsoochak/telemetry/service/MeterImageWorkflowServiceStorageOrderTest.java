@@ -113,6 +113,7 @@ class MeterImageWorkflowServiceStorageOrderTest {
         CreateReadingResponse response = service.processImage(submission());
 
         assertThat(response.isSuccess()).isFalse();
+        assertThat(response.getSchemeId()).isNull();
         verify(inboundMediaService, never()).downloadImage(any(), any());
         verify(inboundMediaService, never()).uploadImage(anyString(), any());
     }
@@ -132,11 +133,25 @@ class MeterImageWorkflowServiceStorageOrderTest {
         CreateReadingResponse response = service.processImage(submission());
 
         assertThat(response.isSuccess()).isTrue();
+        assertThat(response.getSchemeId()).isEqualTo(101L);
         verify(inboundMediaService).downloadImage(null, "https://media.glific.example/meter.jpg");
         verify(inboundMediaService).uploadImage(CONTACT_ID, IMAGE);
 
         ArgumentCaptor<CreateReadingRequest> captor = ArgumentCaptor.forClass(CreateReadingRequest.class);
         verify(bfmReadingService).createReading(captor.capture(), anyString(), any(), anyString(), anyBoolean(), any());
         assertThat(captor.getValue().getReadingUrl()).isEqualTo("https://storage.example.org/bfm/x.jpg");
+    }
+
+    @Test
+    void aFailureAfterTheSchemeIsKnownStillNamesTheScheme() throws Exception {
+        imageDownloads();
+        when(operatorContextService.resolveOperatorWithSchema(CONTACT_ID)).thenReturn(mappedOperator());
+        when(conversationSchemeResolver.require(mappedOperator())).thenReturn(101L);
+        when(inboundMediaService.uploadImage(CONTACT_ID, IMAGE)).thenThrow(new IllegalStateException("storage down"));
+
+        CreateReadingResponse response = service.processImage(submission());
+
+        assertThat(response.isSuccess()).isFalse();
+        assertThat(response.getSchemeId()).isEqualTo(101L);
     }
 }
