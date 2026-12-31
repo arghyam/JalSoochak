@@ -429,8 +429,8 @@ public final class ReportPdfCanvas implements AutoCloseable {
         return f.getStringWidth(sanitize(f, s)) / 1000f * fontSize;
     }
 
-    /** Replaces any character the embedded font cannot encode with '?' so showText never throws. */
-    static String sanitize(PDFont f, String s) {
+    /** Replaces any character the font cannot encode with '?' so showText never throws. */
+    public static String sanitize(PDFont f, String s) {
         if (s == null) return "";
         StringBuilder sb = new StringBuilder(s.length());
         s.codePoints().forEach(cp -> {
