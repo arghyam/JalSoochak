@@ -83,6 +83,8 @@ class CreateReadingResponseJsonTest {
                 .locationMismatch(false)
                 .errorCode(TelemetryErrorCode.ABNORMAL_READING)
                 .message("ok")
+                // For the logs only, so it must not reach the wire.
+                .schemeId(10L)
                 .build());
 
         assertThat(json.fieldNames()).toIterable().containsExactlyInAnyOrder(

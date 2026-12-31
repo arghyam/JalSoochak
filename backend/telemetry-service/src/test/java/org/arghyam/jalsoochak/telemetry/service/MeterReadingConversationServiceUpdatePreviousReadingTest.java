@@ -122,6 +122,7 @@ class MeterReadingConversationServiceUpdatePreviousReadingTest {
         CreateReadingResponse resp = update("1000");
 
         assertEquals(true, resp.isSuccess());
+        assertEquals(10L, resp.getSchemeId());
         assertEquals("Previous reading updated successfully.", resp.getMessage());
         assertEquals("CONFIRMED", resp.getQualityStatus());
         assertEquals(new BigDecimal("1000"), resp.getMeterReading());
@@ -206,6 +207,7 @@ class MeterReadingConversationServiceUpdatePreviousReadingTest {
         CreateReadingResponse resp = update("1441");
 
         assertEquals(false, resp.isSuccess());
+        assertEquals(10L, resp.getSchemeId());
         assertEquals("REJECTED", resp.getQualityStatus());
         assertEquals(SubmittedValueCapture.PDU_RUN_TOO_LONG_MESSAGE, resp.getMessage());
         verify(telemetryTenantRepository, never()).updateConfirmedReading(anyString(), anyLong(), any(), anyLong(), any(), any(), any());
@@ -250,6 +252,7 @@ class MeterReadingConversationServiceUpdatePreviousReadingTest {
         CreateReadingResponse resp = update("600");
 
         assertEquals(false, resp.isSuccess());
+        assertEquals(10L, resp.getSchemeId());
         assertEquals("REJECTED", resp.getQualityStatus());
         assertEquals(PduDayLimit.PDU_DAY_TOO_LONG_MESSAGE, resp.getMessage());
         // On the corrected row's own day, with its old minutes left out.
@@ -271,6 +274,7 @@ class MeterReadingConversationServiceUpdatePreviousReadingTest {
         CreateReadingResponse resp = update("950.5");
 
         assertEquals(false, resp.isSuccess());
+        assertEquals(10L, resp.getSchemeId());
         assertEquals("REJECTED", resp.getQualityStatus());
         assertEquals(TelemetryErrorCode.READING_BELOW_PREVIOUS, resp.getErrorCode());
         assertEquals("Reading cannot be less than previous confirmed reading. "
@@ -298,6 +302,28 @@ class MeterReadingConversationServiceUpdatePreviousReadingTest {
                 .excludeReadingId(22L)
                 .path(ReadingBelowPreviousGuard.Path.WHATSAPP_UPDATE_PREVIOUS)
                 .build());
+    }
+
+    @Test
+    void aCorrectionWithNoEarlierReadingNamesTheScheme() {
+        when(telemetryTenantRepository.findLatestCompletedFlowReadingBeforeDate("tenant_test", 10L, 1L, ReadingTime.today()))
+                .thenReturn(Optional.empty());
+
+        CreateReadingResponse resp = update("1000");
+
+        assertEquals(false, resp.isSuccess());
+        assertEquals(10L, resp.getSchemeId());
+    }
+
+    @Test
+    void aFailureAfterTheSchemeIsKnownStillNamesTheScheme() {
+        when(telemetryTenantRepository.findLatestCompletedFlowReadingBeforeDate("tenant_test", 10L, 1L, ReadingTime.today()))
+                .thenThrow(new IllegalStateException("database down"));
+
+        CreateReadingResponse resp = update("1000");
+
+        assertEquals(false, resp.isSuccess());
+        assertEquals(10L, resp.getSchemeId());
     }
 
     private void targetRow(ReadingChannel channel, String confirmedReading) {

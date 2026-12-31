@@ -16,7 +16,6 @@ import org.arghyam.jalsoochak.telemetry.service.ConversationMessageService;
 import org.arghyam.jalsoochak.telemetry.service.MeterImageWorkflowService;
 import org.arghyam.jalsoochak.telemetry.service.MeterReadingConversationService;
 import org.arghyam.jalsoochak.telemetry.service.ReadingsAsyncService;
-import org.arghyam.jalsoochak.telemetry.service.TelemetrySubmissionAuditService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -29,7 +28,6 @@ import org.mockito.quality.Strictness;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 
-import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -62,24 +60,17 @@ class ReadingWebhookControllerTest {
     private MeterReadingConversationService meterWorkflowService;
     @Mock
     private ReadingsAsyncService readingsAsyncService;
-    @Mock
-    private TelemetrySubmissionAuditService auditService;
 
     private ReadingWebhookController controller;
 
     private final IntroResponse okIntro = IntroResponse.builder().success(true).message("ok").build();
     private final CreateReadingResponse okReading =
-            CreateReadingResponse.builder().success(true).message("recorded").build();
+            CreateReadingResponse.builder().success(true).message("recorded").schemeId(7L).build();
 
     @BeforeEach
     void setUp() {
         controller = new ReadingWebhookController(
-                imageWorkflowService, meterWorkflowService, readingsAsyncService, auditService);
-        // any() rather than anyString(): the controller passes a null contactId straight through when
-        // the webhook body is missing, and the real audit service handles that.
-        when(auditService.captureForContact(any()))
-                .thenReturn(new TelemetrySubmissionAuditService.SubmissionAuditSnapshot(
-                        "****0001", 7L, 1, LocalDate.of(2026, 3, 1)));
+                imageWorkflowService, meterWorkflowService, readingsAsyncService);
     }
 
     @Nested
@@ -155,12 +146,35 @@ class ReadingWebhookControllerTest {
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         }
 
+        /** The scheme isn't known until the photo is processed, so the job id is what links the two lines. */
         @Test
-        void worksWithoutAnAuditService() {
-            var noAudit = new ReadingWebhookController(
-                    imageWorkflowService, meterWorkflowService, readingsAsyncService);
+        void theAcceptedLineCarriesTheJobIdAndNoScheme() {
+            var jobId = new java.util.concurrent.atomic.AtomicReference<String>();
 
-            assertThat(noAudit.receive(request()).getStatusCode()).isEqualTo(HttpStatus.OK);
+            List<ILoggingEvent> events = captureLogs(
+                    () -> jobId.set(controller.receive(request()).getBody().getJobId()));
+
+            assertThat(submissionLine(events))
+                    .contains("status=ACCEPTED ", "phone=****0001 ", "jobId=" + jobId.get() + " ")
+                    .doesNotContain("schemeId", CONTACT);
+        }
+
+        @Test
+        void aPhotoProcessedSynchronouslyLogsItsScheme() {
+            var syncOnly = new ReadingWebhookController(imageWorkflowService, meterWorkflowService);
+            when(imageWorkflowService.processImage(any())).thenReturn(okReading);
+
+            assertThat(submissionLine(captureLogs(() -> syncOnly.receive(request()))))
+                    .contains("status=SUCCESS ", "schemeId=7 ");
+        }
+
+        @Test
+        void aPhotoThatCannotBeQueuedIsLoggedAsFailed() {
+            org.mockito.Mockito.doThrow(BOOM)
+                    .when(readingsAsyncService).enqueueProcessAndResume(any(), anyString());
+
+            assertThat(submissionLine(captureLogs(() -> controller.receive(request()))))
+                    .contains("status=FAILED ", "phone=****0001 ", "message=\"downstream failure\"");
         }
 
         @Test
@@ -276,6 +290,39 @@ class ReadingWebhookControllerTest {
         }
     }
 
+    @Test
+    void manualReadingLogsTheResponsesScheme() {
+        ManualReadingRequest request = new ManualReadingRequest();
+        request.setContactId(CONTACT);
+        when(meterWorkflowService.manualReadingMessage(any())).thenReturn(okReading);
+
+        assertThat(submissionLine(captureLogs(() -> controller.manualReading(request))))
+                .contains("api=/api/v1/telemetry/manual-reading ", "status=SUCCESS ", "phone=****0001 ", "schemeId=7 ")
+                .doesNotContain(CONTACT);
+    }
+
+    @Test
+    void updatePreviousReadingLogsTheSchemeOfARefusal() {
+        UpdatedPreviousReadingRequest request = new UpdatedPreviousReadingRequest();
+        request.setContactId(CONTACT);
+        when(meterWorkflowService.updatePreviousReadingMessage(any()))
+                .thenReturn(CreateReadingResponse.builder().success(false).message("too low").schemeId(7L).build());
+
+        assertThat(submissionLine(captureLogs(() -> controller.updatedPreviousReading(request))))
+                .contains("api=/api/v1/telemetry/update-previous-reading ", "status=FAILED ", "schemeId=7 ");
+    }
+
+    /** The one INFO audit line a submission leaves. */
+    private static String submissionLine(List<ILoggingEvent> events) {
+        List<String> lines = events.stream()
+                .filter(event -> event.getLevel() == Level.INFO)
+                .map(ILoggingEvent::getFormattedMessage)
+                .filter(line -> line.startsWith("reading_submission "))
+                .toList();
+        assertThat(lines).hasSize(1);
+        return lines.get(0);
+    }
+
     /** Runs {@code action} with the controller's logger at DEBUG and returns what it logged. */
     private static List<ILoggingEvent> captureLogs(Runnable action) {
         Logger logger = (Logger) LoggerFactory.getLogger(ReadingWebhookController.class);
@@ -307,7 +354,7 @@ class ReadingWebhookControllerTest {
 
         private ReadingWebhookController withMessages() {
             return new ReadingWebhookController(
-                    imageWorkflowService, meterWorkflowService, readingsAsyncService, auditService, messageService);
+                    imageWorkflowService, meterWorkflowService, readingsAsyncService, messageService);
         }
 
         @BeforeEach

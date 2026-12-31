@@ -207,6 +207,7 @@ class BfmReadingServiceCorrectionOutcomeTest {
             verify(repo).applyQuarantineReason(SCHEMA, READING_ID, QuarantineReason.NONE);
             verify(readingRepublisher).republish(SCHEMA, TENANT_ID, READING_ID);
             assertThat(response.isSuccess()).isTrue();
+            assertThat(response.getSchemeId()).isEqualTo(SCHEME_ID);
             assertThat(response.getQualityStatus()).isEqualTo("CONFIRMED");
         }
 
@@ -525,6 +526,7 @@ class BfmReadingServiceCorrectionOutcomeTest {
 
             verifyNoWrite();
             assertThat(response.getErrorCode()).isEqualTo(TelemetryErrorCode.ABNORMAL_READING);
+            assertThat(response.getSchemeId()).isEqualTo(SCHEME_ID);
             assertThat(capturedAnomalyReason())
                     .isEqualTo(AnomalyConstants.REASON_IMPLAUSIBLE_SUPPLY_CORRECTION_REJECTED_PUBLISHED);
         }

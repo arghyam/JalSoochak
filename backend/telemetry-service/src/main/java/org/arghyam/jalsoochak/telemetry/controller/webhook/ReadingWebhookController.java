@@ -18,7 +18,6 @@ import org.arghyam.jalsoochak.telemetry.service.ConversationMessageService;
 import org.arghyam.jalsoochak.telemetry.service.MeterImageWorkflowService;
 import org.arghyam.jalsoochak.telemetry.service.MeterReadingConversationService;
 import org.arghyam.jalsoochak.telemetry.service.ReadingsAsyncService;
-import org.arghyam.jalsoochak.telemetry.service.TelemetrySubmissionAuditService;
 import org.arghyam.jalsoochak.telemetry.util.ReadingTime;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
@@ -31,7 +30,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.LocalDate;
 import java.util.UUID;
 
 /**
@@ -46,15 +44,15 @@ public class ReadingWebhookController {
     private static final Logger log = LoggerFactory.getLogger(ReadingWebhookController.class);
     private static final String BASE_PATH = "/api/v1/telemetry";
     private static final String READINGS_WEBHOOK_PATH = "/readings/whatsapp";
+    private static final String ACCEPTED_MESSAGE = "Reading request accepted for asynchronous processing.";
     private final MeterImageWorkflowService imageWorkflowService;
     private final MeterReadingConversationService meterWorkflowService;
     private final ReadingsAsyncService readingsAsyncService;
-    private final TelemetrySubmissionAuditService telemetrySubmissionAuditService;
     private final ConversationMessageService conversationMessageService;
 
     public ReadingWebhookController(MeterImageWorkflowService imageWorkflowService,
                                     MeterReadingConversationService meterWorkflowService) {
-        this(imageWorkflowService, meterWorkflowService, null, null);
+        this(imageWorkflowService, meterWorkflowService, null);
     }
 
     public ReadingWebhookController(MeterImageWorkflowService imageWorkflowService,
@@ -63,23 +61,14 @@ public class ReadingWebhookController {
         this(imageWorkflowService, meterWorkflowService, readingsAsyncService, null);
     }
 
-    public ReadingWebhookController(MeterImageWorkflowService imageWorkflowService,
-                                    MeterReadingConversationService meterWorkflowService,
-                                    ReadingsAsyncService readingsAsyncService,
-                                    TelemetrySubmissionAuditService telemetrySubmissionAuditService) {
-        this(imageWorkflowService, meterWorkflowService, readingsAsyncService, telemetrySubmissionAuditService, null);
-    }
-
     @Autowired
     public ReadingWebhookController(MeterImageWorkflowService imageWorkflowService,
                                     MeterReadingConversationService meterWorkflowService,
                                     ReadingsAsyncService readingsAsyncService,
-                                    TelemetrySubmissionAuditService telemetrySubmissionAuditService,
                                     ConversationMessageService conversationMessageService) {
         this.imageWorkflowService = imageWorkflowService;
         this.meterWorkflowService = meterWorkflowService;
         this.readingsAsyncService = readingsAsyncService;
-        this.telemetrySubmissionAuditService = telemetrySubmissionAuditService;
         this.conversationMessageService = conversationMessageService;
     }
 
@@ -94,34 +83,36 @@ public class ReadingWebhookController {
         logRawContactIdAtDebug(api, meterImageWebhookRequest != null ? meterImageWebhookRequest.getContactId() : null);
         try {
             String jobId = UUID.randomUUID().toString();
-            String status = "ACCEPTED";
-            String message = "Reading request accepted for asynchronous processing.";
             if (readingsAsyncService != null) {
                 readingsAsyncService.enqueueProcessAndResume(meterImageWebhookRequest, jobId);
                 log.info("readings_whatsapp queued jobId={} contact={} responseMode=async",
                         jobId,
                         maskPhone(meterImageWebhookRequest != null ? meterImageWebhookRequest.getContactId() : null));
+                logReadingAccepted(
+                        api,
+                        meterImageWebhookRequest != null ? meterImageWebhookRequest.getContactId() : null,
+                        jobId
+                );
             } else {
                 CreateReadingResponse response = imageWorkflowService.processImage(meterImageWebhookRequest);
-                status = isSuccessful(response) ? "SUCCESS" : "FAILED";
-                message = response != null ? response.getMessage() : "Reading request processed.";
                 log.info("readings_whatsapp processed jobId={} contact={} response={}",
                         jobId,
                         maskPhone(meterImageWebhookRequest != null ? meterImageWebhookRequest.getContactId() : null),
                         summarizeCreateReadingResponse(response));
+                logReadingSubmission(
+                        api,
+                        meterImageWebhookRequest != null ? meterImageWebhookRequest.getContactId() : null,
+                        isSuccessful(response) ? "SUCCESS" : "FAILED",
+                        response,
+                        response != null ? response.getMessage() : "Reading request processed."
+                );
             }
-            logReadingSubmission(
-                    api,
-                    meterImageWebhookRequest != null ? meterImageWebhookRequest.getContactId() : null,
-                    status,
-                    message
-            );
 
             ReadingWebhookAckResponse ackResponse = ReadingWebhookAckResponse.builder()
                     .success(true)
                     .status("accepted")
                     .jobId(jobId)
-                    .message("Reading request accepted for asynchronous processing.")
+                    .message(ACCEPTED_MESSAGE)
                     .build();
             log.info("readings_whatsapp ack_response contact={} response={}",
                     maskPhone(meterImageWebhookRequest != null ? meterImageWebhookRequest.getContactId() : null),
@@ -132,7 +123,7 @@ public class ReadingWebhookController {
             String safeContactId = meterImageWebhookRequest != null ? meterImageWebhookRequest.getContactId() : null;
             log.error("Error processing webhook: {}", e.getMessage(), e);
             log.debug("Error processing webhook for contactId {}: {}", safeContactId, e.getMessage());
-            logReadingSubmission(api, safeContactId, "FAILED", e.getMessage());
+            logReadingSubmission(api, safeContactId, "FAILED", null, e.getMessage());
 
             ReadingWebhookAckResponse errorResponse = ReadingWebhookAckResponse.builder()
                     .success(false)
@@ -175,6 +166,7 @@ public class ReadingWebhookController {
                     "/api/v1/telemetry/manual-reading",
                     request != null ? request.getContactId() : null,
                     isSuccessful(response) ? "SUCCESS" : "FAILED",
+                    response,
                     response != null ? response.getMessage() : "Manual reading processed."
             );
             return ResponseEntity.ok(response);
@@ -185,6 +177,7 @@ public class ReadingWebhookController {
                     "/api/v1/telemetry/manual-reading",
                     request != null ? request.getContactId() : null,
                     "FAILED",
+                    null,
                     e.getMessage()
             );
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(
@@ -228,6 +221,7 @@ public class ReadingWebhookController {
                     "/api/v1/telemetry/update-previous-reading",
                     request != null ? request.getContactId() : null,
                     isSuccessful(response) ? "SUCCESS" : "FAILED",
+                    response,
                     response != null ? response.getMessage() : "Previous reading update processed."
             );
             return ResponseEntity.ok(response);
@@ -238,6 +232,7 @@ public class ReadingWebhookController {
                     "/api/v1/telemetry/update-previous-reading",
                     request != null ? request.getContactId() : null,
                     "FAILED",
+                    null,
                     e.getMessage()
             );
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(
@@ -251,20 +246,30 @@ public class ReadingWebhookController {
         }
     }
 
-    private void logReadingSubmission(String api, String contactId, String status, String message) {
-        TelemetrySubmissionAuditService.SubmissionAuditSnapshot audit =
-                telemetrySubmissionAuditService != null
-                        ? telemetrySubmissionAuditService.captureForContact(contactId)
-                        : new TelemetrySubmissionAuditService.SubmissionAuditSnapshot("unknown", null, 0, LocalDate.now(ReadingTime.ZONE));
-
+    /**
+     * A queued photo: its scheme isn't resolved yet, so {@code readings_whatsapp async_processed} logs
+     * it later under the same job id.
+     */
+    private void logReadingAccepted(String api, String contactId, String jobId) {
         log.info(
-                "reading_submission api={} status={} phone={} schemeId={} dailyUniqueUserCount={} date={} message=\"{}\"",
+                "reading_submission api={} status=ACCEPTED phone={} jobId={} date={} message=\"{}\"",
+                api,
+                maskPhone(contactId),
+                jobId,
+                ReadingTime.today(),
+                ACCEPTED_MESSAGE
+        );
+    }
+
+    private void logReadingSubmission(String api, String contactId, String status, CreateReadingResponse response, String message) {
+        Long schemeId = response != null ? response.getSchemeId() : null;
+        log.info(
+                "reading_submission api={} status={} phone={} schemeId={} date={} message=\"{}\"",
                 api,
                 status,
-                audit.maskedPhone(),
-                audit.schemeId(),
-                audit.dailyUniqueUserCount(),
-                audit.date(),
+                maskPhone(contactId),
+                schemeId,
+                ReadingTime.today(),
                 sanitizeLogMessage(message)
         );
         if (log.isDebugEnabled()) {
@@ -273,8 +278,8 @@ public class ReadingWebhookController {
                     api,
                     status,
                     sanitizeLogValue(contactId),
-                    audit.schemeId(),
-                    audit.date()
+                    schemeId,
+                    ReadingTime.today()
             );
         }
     }

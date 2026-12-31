@@ -68,6 +68,7 @@ public class MeterImageWorkflowService {
     }
 
     public CreateReadingResponse processImage(MeterImageWebhookRequest meterImageWebhookRequest) {
+        Long schemeId = null;
         try {
             String contactId = meterImageWebhookRequest.getContactId();
             String mediaId = meterImageWebhookRequest.getMediaId();
@@ -81,7 +82,7 @@ public class MeterImageWorkflowService {
             );
 //            ensureSelectedChannelExists(tenantId, operatorWithSchema.schemaName(), contactId);
 
-            Long schemeId = conversationSchemeResolver.require(operatorWithSchema);
+            schemeId = conversationSchemeResolver.require(operatorWithSchema);
 
             // Fetched and stored only once the submission is known to belong to a mapped operator.
             // Doing either earlier meant every rejected submission still made this service dial a
@@ -112,6 +113,7 @@ public class MeterImageWorkflowService {
                     OcrRetryMode.RESILIENT
             );
             response.setMessage(localizationService.localizeMessage(response.getMessage(), languageKey));
+            response.setSchemeId(schemeId);
             return response;
         } catch (Exception e) {
             log.error("Unexpected error processing image for contactId {}: {}", maskPhone(meterImageWebhookRequest.getContactId()), e.getMessage(), e);
@@ -127,12 +129,14 @@ public class MeterImageWorkflowService {
                     .qualityStatus("REJECTED")
                     .errorCode(errorCodeForException(e))
                     .correlationId(meterImageWebhookRequest.getContactId())
+                    .schemeId(schemeId)
                     .build();
         }
     }
 
     public CreateReadingResponse processCanonicalReading(CanonicalReadingRequest request, Integer preferredTenantId) {
         String safeContactId = request != null ? request.getPhoneNumber() : null;
+        Long schemeId = null;
         try {
             String contactId = safeContactId;
             boolean phoneAbsent = contactId == null || contactId.isBlank();
@@ -148,7 +152,7 @@ public class MeterImageWorkflowService {
             String schemaName = operatorWithSchema.schemaName();
             TelemetryOperator operator = operatorWithSchema.operator();
             Long operatorId = operator.id();
-            Long schemeId = context.schemeId();
+            schemeId = context.schemeId();
             int ingestionSource = context.ingestionSource();
 
             String languageKey = localizationService.normalizeLanguageKey(
@@ -241,6 +245,7 @@ public class MeterImageWorkflowService {
             );
 
             response.setMessage(localizationService.localizeMessage(response.getMessage(), languageKey));
+            response.setSchemeId(schemeId);
             return response;
         } catch (Exception e) {
             log.error("Unexpected error processing reading for contactId {}: {}", maskPhone(safeContactId), e.getMessage(), e);
@@ -256,6 +261,7 @@ public class MeterImageWorkflowService {
                     .qualityStatus("REJECTED")
                     .errorCode(errorCodeForException(e))
                     .correlationId(safeContactId)
+                    .schemeId(schemeId)
                     .build();
         }
     }

@@ -16,10 +16,9 @@ import org.arghyam.jalsoochak.telemetry.dto.response.TelemetryErrorCode;
 import org.arghyam.jalsoochak.telemetry.service.BfmReadingService;
 import org.arghyam.jalsoochak.telemetry.service.MeterImageWorkflowService;
 import org.arghyam.jalsoochak.telemetry.service.TelemetryApiKeyService;
-import org.arghyam.jalsoochak.telemetry.service.TelemetrySubmissionAuditService;
+import org.arghyam.jalsoochak.telemetry.util.ReadingTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,9 +29,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
-
-import java.time.LocalDate;
-import org.arghyam.jalsoochak.telemetry.util.ReadingTime;
 
 @RestController
 @RequestMapping("/api/v1/telemetry")
@@ -48,23 +44,13 @@ public class ReadingIngestController {
     private final MeterImageWorkflowService imageWorkflowService;
     private final TelemetryApiKeyService telemetryApiKeyService;
     private final BfmReadingService bfmReadingService;
-    private final TelemetrySubmissionAuditService telemetrySubmissionAuditService;
 
     public ReadingIngestController(MeterImageWorkflowService imageWorkflowService,
                                    TelemetryApiKeyService telemetryApiKeyService,
                                    BfmReadingService bfmReadingService) {
-        this(imageWorkflowService, telemetryApiKeyService, bfmReadingService, null);
-    }
-
-    @Autowired
-    public ReadingIngestController(MeterImageWorkflowService imageWorkflowService,
-                                   TelemetryApiKeyService telemetryApiKeyService,
-                                   BfmReadingService bfmReadingService,
-                                   TelemetrySubmissionAuditService telemetrySubmissionAuditService) {
         this.imageWorkflowService = imageWorkflowService;
         this.telemetryApiKeyService = telemetryApiKeyService;
         this.bfmReadingService = bfmReadingService;
-        this.telemetrySubmissionAuditService = telemetrySubmissionAuditService;
     }
 
     @PostMapping(
@@ -103,7 +89,7 @@ public class ReadingIngestController {
                 log.info("POST /api/v1/telemetry/readings rejected tenantId={} reason=\"unsupported channel\" request={}",
                         tenantId,
                         summarizeReadingRequest(request));
-                logReadingSubmission("/api/v1/telemetry/readings", request, tenantId, "FAILED", message);
+                logReadingSubmission("/api/v1/telemetry/readings", request, tenantId, "FAILED", null, message);
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(
                         ReadingsApiResponse.builder()
                                 .success(false)
@@ -137,6 +123,7 @@ public class ReadingIngestController {
                     request,
                     tenantId,
                     rejected ? "FAILED" : "SUCCESS",
+                    response,
                     response != null ? response.getMessage() : "Reading processed."
             );
             if (retry) {
@@ -172,6 +159,7 @@ public class ReadingIngestController {
                     request,
                     tenantId,
                     "FAILED",
+                    null,
                     e.getReason()
             );
             return ResponseEntity.status(e.getStatusCode()).body(
@@ -197,6 +185,7 @@ public class ReadingIngestController {
                     request,
                     tenantId,
                     "FAILED",
+                    null,
                     e.getMessage()
             );
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(
@@ -306,6 +295,7 @@ public class ReadingIngestController {
                     request,
                     tenantId,
                     rejected ? "FAILED" : "SUCCESS",
+                    response,
                     response != null ? response.getMessage() : "Reading updated."
             );
             if (rejected) {
@@ -333,6 +323,7 @@ public class ReadingIngestController {
                     request,
                     tenantId,
                     "FAILED",
+                    null,
                     e.getReason()
             );
             return ResponseEntity.status(e.getStatusCode()).body(
@@ -356,6 +347,7 @@ public class ReadingIngestController {
                     request,
                     tenantId,
                     "FAILED",
+                    null,
                     e.getMessage()
             );
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(
@@ -536,56 +528,47 @@ public class ReadingIngestController {
         return TelemetryErrorCode.BAD_REQUEST;
     }
 
-    private void logReadingSubmission(String api, CanonicalReadingRequest request, Integer tenantId, String status, String message) {
-        TelemetrySubmissionAuditService.SubmissionAuditSnapshot audit =
-                telemetrySubmissionAuditService != null
-                        ? telemetrySubmissionAuditService.captureForCanonicalReading(request, tenantId)
-                        : new TelemetrySubmissionAuditService.SubmissionAuditSnapshot("unknown", null, 0, LocalDate.now(ReadingTime.ZONE));
-
+    /** The submitted scheme codes identify the scheme when the submission was refused before resolving one. */
+    private void logReadingSubmission(String api, CanonicalReadingRequest request, Integer tenantId, String status,
+                                      CreateReadingResponse response, String message) {
         String submittedPhone = request != null ? request.getPhoneNumber() : null;
+        Long schemeId = response != null ? response.getSchemeId() : null;
         log.info(
-                "reading_submission api={} status={} phone={} submittedPhone={} schemeId={} dailyUniqueUserCount={} date={} message=\"{}\"",
+                "reading_submission api={} status={} phone={} tenantId={} schemeId={} stateSchemeId={} centreSchemeId={} date={} message=\"{}\"",
                 api,
                 status,
-                audit.maskedPhone(),
                 maskPhone(submittedPhone),
-                audit.schemeId(),
-                audit.dailyUniqueUserCount(),
-                audit.date(),
+                tenantId,
+                schemeId,
+                sanitizeLogValue(request != null ? request.getStateSchemeId() : null),
+                sanitizeLogValue(request != null ? request.getCentreSchemeId() : null),
+                ReadingTime.today(),
                 sanitizeLogMessage(message)
         );
-        logRawSubmissionPhoneAtDebug(api, status, submittedPhone, audit);
+        logRawSubmissionPhoneAtDebug(api, status, submittedPhone, schemeId);
     }
 
-    private void logReadingSubmission(String api, UpdateReadingRequest request, Integer tenantId, String status, String message) {
-        TelemetrySubmissionAuditService.SubmissionAuditSnapshot audit =
-                telemetrySubmissionAuditService != null
-                        ? telemetrySubmissionAuditService.captureForPhoneAndScheme(
-                        request != null ? request.getPhoneNumber() : null,
-                        null
-                )
-                        : new TelemetrySubmissionAuditService.SubmissionAuditSnapshot("unknown", null, 0, LocalDate.now(ReadingTime.ZONE));
-
+    private void logReadingSubmission(String api, UpdateReadingRequest request, Integer tenantId, String status,
+                                      CreateReadingResponse response, String message) {
         String submittedPhone = request != null ? request.getPhoneNumber() : null;
+        Long schemeId = response != null ? response.getSchemeId() : null;
         log.info(
-                "reading_submission api={} status={} phone={} submittedPhone={} schemeId={} tenantId={} dailyUniqueUserCount={} date={} message=\"{}\"",
+                "reading_submission api={} status={} phone={} tenantId={} schemeId={} date={} message=\"{}\"",
                 api,
                 status,
-                audit.maskedPhone(),
                 maskPhone(submittedPhone),
-                audit.schemeId(),
                 tenantId,
-                audit.dailyUniqueUserCount(),
-                audit.date(),
+                schemeId,
+                ReadingTime.today(),
                 sanitizeLogMessage(message)
         );
-        logRawSubmissionPhoneAtDebug(api, status, submittedPhone, audit);
+        logRawSubmissionPhoneAtDebug(api, status, submittedPhone, schemeId);
     }
 
     private void logRawSubmissionPhoneAtDebug(String api,
                                               String status,
                                               String phoneNumber,
-                                              TelemetrySubmissionAuditService.SubmissionAuditSnapshot audit) {
+                                              Long schemeId) {
         // Raw phone numbers are PII and must never appear in INFO/WARN/ERROR logs. Expose them only at
         // DEBUG so an operator can correlate a masked rejection back to the actual number while debugging.
         if (!log.isDebugEnabled()) {
@@ -596,8 +579,8 @@ public class ReadingIngestController {
                 api,
                 status,
                 sanitizeLogValue(phoneNumber),
-                audit.schemeId(),
-                audit.date()
+                schemeId,
+                ReadingTime.today()
         );
     }
 

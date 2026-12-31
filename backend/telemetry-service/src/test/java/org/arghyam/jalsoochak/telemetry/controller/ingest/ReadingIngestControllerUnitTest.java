@@ -24,7 +24,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -162,7 +164,7 @@ class ReadingIngestControllerUnitTest {
         );
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setValidator(ReadingUrlTestValidation.springValidator())
-                .setControllerAdvice(new TelemetryValidationExceptionHandler(null, null))
+                .setControllerAdvice(new TelemetryValidationExceptionHandler(null))
                 .build();
 
         mockMvc.perform(post("/api/v1/telemetry/readings")
@@ -187,7 +189,7 @@ class ReadingIngestControllerUnitTest {
         );
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setValidator(ReadingUrlTestValidation.springValidator())
-                .setControllerAdvice(new TelemetryValidationExceptionHandler(null, null))
+                .setControllerAdvice(new TelemetryValidationExceptionHandler(null))
                 .build();
 
         mockMvc.perform(post("/api/v1/telemetry/readings")
@@ -216,7 +218,7 @@ class ReadingIngestControllerUnitTest {
         );
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setValidator(ReadingUrlTestValidation.springValidator())
-                .setControllerAdvice(new TelemetryValidationExceptionHandler(null, null))
+                .setControllerAdvice(new TelemetryValidationExceptionHandler(null))
                 .build();
 
         mockMvc.perform(post("/jalsoochak/api/v1/telemetry/readings")
@@ -246,7 +248,7 @@ class ReadingIngestControllerUnitTest {
         );
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setValidator(ReadingUrlTestValidation.springValidator())
-                .setControllerAdvice(new TelemetryValidationExceptionHandler(null, null))
+                .setControllerAdvice(new TelemetryValidationExceptionHandler(null))
                 .build();
 
         mockMvc.perform(post("/api/v1/telemetry/readings/")
@@ -272,7 +274,7 @@ class ReadingIngestControllerUnitTest {
         );
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setValidator(ReadingUrlTestValidation.springValidator())
-                .setControllerAdvice(new TelemetryValidationExceptionHandler(null, null))
+                .setControllerAdvice(new TelemetryValidationExceptionHandler(null))
                 .build();
 
         mockMvc.perform(post("/api/v1/telemetry/readings/")
@@ -301,7 +303,7 @@ class ReadingIngestControllerUnitTest {
         );
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setValidator(ReadingUrlTestValidation.springValidator())
-                .setControllerAdvice(new TelemetryValidationExceptionHandler(null, null))
+                .setControllerAdvice(new TelemetryValidationExceptionHandler(null))
                 .build();
 
         mockMvc.perform(put("/api/v1/telemetry/readings/")
@@ -727,6 +729,69 @@ class ReadingIngestControllerUnitTest {
     }
 
     @Test
+    void canonicalReadingsLogTheSchemeAndTheSubmittedCodes() {
+        String line = submissionLine(Optional.of(22), controller -> controller.receiveReading(
+                "js_valid_key", null, canonicalSubmission()));
+
+        assertTrue(line.contains("status=SUCCESS phone=****2345 tenantId=22 schemeId=7 "
+                + "stateSchemeId=30178236 centreSchemeId=30244993 "), line);
+    }
+
+    @Test
+    void canonicalReadingsRefusedBeforeProcessingLogTheSubmittedCodesWithoutAScheme() {
+        String line = submissionLine(Optional.empty(), controller -> controller.receiveReading(
+                "js_invalid_key", null, canonicalSubmission()));
+
+        assertTrue(line.contains("status=FAILED phone=****2345 tenantId=null schemeId=null "
+                + "stateSchemeId=30178236 centreSchemeId=30244993 "), line);
+    }
+
+    @Test
+    void updateReadingLogsTheCorrectedReadingsScheme() {
+        String line = submissionLine(Optional.of(22), controller -> controller.updateReading(
+                "js_valid_key", null, UpdateReadingRequest.builder()
+                        .phoneNumber("919999912345")
+                        .confirmedReading(new BigDecimal("111"))
+                        .build()));
+
+        assertTrue(line.contains("status=SUCCESS phone=****2345 tenantId=22 schemeId=7 "), line);
+    }
+
+    private static CanonicalReadingRequest canonicalSubmission() {
+        return CanonicalReadingRequest.builder()
+                .confirmedReading(new BigDecimal("123.4"))
+                .stateSchemeId("30178236")
+                .centreSchemeId("30244993")
+                .phoneNumber("919999912345")
+                .build();
+    }
+
+    /** The one audit line the submission leaves. */
+    private static String submissionLine(Optional<Integer> tenantId, Consumer<ReadingIngestController> submission) {
+        ReadingIngestController controller = new ReadingIngestController(
+                new StubImageWorkflowService(),
+                new StubTelemetryApiKeyService(tenantId),
+                new StubBfmReadingService(false)
+        );
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(ReadingIngestController.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            submission.accept(controller);
+        } finally {
+            logger.detachAppender(appender);
+        }
+        List<String> lines = appender.list.stream()
+                .map(ILoggingEvent::getFormattedMessage)
+                .filter(line -> line.startsWith("reading_submission "))
+                .toList();
+        assertEquals(1, lines.size());
+        return lines.get(0);
+    }
+
+    @Test
     void statusExceptionErrorCodeMappingsArePinned() {
         ReadingIngestController controller = new ReadingIngestController(
                 new StubImageWorkflowService(),
@@ -882,7 +947,7 @@ class ReadingIngestControllerUnitTest {
         );
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setValidator(ReadingUrlTestValidation.springValidator())
-                .setControllerAdvice(new TelemetryValidationExceptionHandler(null, null))
+                .setControllerAdvice(new TelemetryValidationExceptionHandler(null))
                 .build();
 
         mockMvc.perform(put("/api/v1/telemetry/readings")
@@ -1206,6 +1271,7 @@ class ReadingIngestControllerUnitTest {
                     .success(true)
                     .message("assam-reading-ok")
                     .correlationId("corr-hidden")
+                    .schemeId(7L)
                     .build();
         }
     }
@@ -1303,6 +1369,7 @@ class ReadingIngestControllerUnitTest {
                     .success(true)
                     .message("Reading updated successfully")
                     .correlationId(correlationId != null ? correlationId : phoneNumber)
+                    .schemeId(7L)
                     .meterReading(confirmedReading)
                     .qualityStatus("CONFIRMED")
                     .build();

@@ -1,5 +1,6 @@
 package org.arghyam.jalsoochak.telemetry.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Builder;
 import lombok.Data;
@@ -16,6 +17,10 @@ public class CreateReadingResponse {
     private BigDecimal lastConfirmedReading;
 
     private boolean success;
+
+    /** The scheme the submission resolved to, null when none did. For the logs only, never sent. */
+    @JsonIgnore
+    private Long schemeId;
 
     /**
      * LOCATION-AFFINITY: true when the submitted location is farther from the scheme than the
