@@ -750,6 +750,7 @@ class ReadingIngestControllerUnitTest {
     void updateReadingLogsTheCorrectedReadingsScheme() {
         String line = submissionLine(Optional.of(22), controller -> controller.updateReading(
                 "js_valid_key", null, UpdateReadingRequest.builder()
+                        .correlationId("corr-123")
                         .phoneNumber("919999912345")
                         .confirmedReading(new BigDecimal("111"))
                         .build()));
