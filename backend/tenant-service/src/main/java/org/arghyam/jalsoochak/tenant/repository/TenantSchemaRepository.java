@@ -75,8 +75,7 @@ public class TenantSchemaRepository {
          * Validates the schema name.
          * Only accepts tenant schemas in the canonical form {@code tenant_<stateCode>}
          * where stateCode is 1–30 lowercase alphanumeric characters or underscores,
-         * and may start with a digit (consistent with {@link org.arghyam.jalsoochak.tenant.config.TenantInterceptor}
-         * which accepts {@code ^[A-Za-z0-9_]{1,32}$} before lowercasing and prefixing).
+         * and may start with a digit.
          * This prevents SQL injection and ensures callers cannot accidentally target
          * shared schemas (common_schema, analytics_schema, etc.).
          */

@@ -75,10 +75,6 @@ class SecurityConfigTest {
             "/api/v1/auth/forgot-password",
             "/api/v1/auth/reset-password",
             "/api/v1/auth/invites/activate",
-            // uploads authorized by UploadAuthService rather than the JwtDecoder
-            "/api/v1/state-admin/pump-operators/upload",
-            "/user/api/v1/state-admin/pump-operators/upload",
-            "/api/v1/state-admin/user-scheme-mappings/upload",
             // telemetry-service: chatbot webhooks (X-Webhook-Token) and vendor ingestion (X-Api-Key)
             "/api/v1/telemetry/readings/whatsapp",
             "/telemetry/api/v1/telemetry/readings/whatsapp",
@@ -116,6 +112,17 @@ class SecurityConfigTest {
     })
     void messageServicePublishesOnlyItsDeliveryReceipts(String path) {
         // message-service deleted its welcome trigger; the chatbot calls telemetry's.
+        assertRequiresJwt(HttpMethod.POST, path);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "/api/v1/state-admin/pump-operators/upload",
+            "/user/api/v1/state-admin/pump-operators/upload",
+            "/api/v1/state-admin/user-scheme-mappings/upload",
+            "/user/api/v1/state-admin/user-scheme-mappings/upload"
+    })
+    void bulkUploadsRequireAJwt(String path) {
         assertRequiresJwt(HttpMethod.POST, path);
     }
 

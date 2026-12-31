@@ -18,9 +18,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.net.URI;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import javax.sql.DataSource;
 
 import org.arghyam.jalsoochak.user.config.KeycloakProvider;
 import org.arghyam.jalsoochak.user.config.properties.OtpProperties;
+import org.arghyam.jalsoochak.user.event.UserAnalyticsEventPublisher;
 import org.arghyam.jalsoochak.user.event.UserNotificationEventPublisher;
 import org.arghyam.jalsoochak.user.service.PiiEncryptionService;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +50,8 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import com.github.tomakehurst.wiremock.client.WireMock;
+import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.HikariPoolMXBean;
 
 import jakarta.ws.rs.core.Response;
 
@@ -78,9 +84,13 @@ class StaffAuthControllerIntegrationTest {
     @MockBean KeycloakProvider keycloakProvider;
     @MockBean
     UserNotificationEventPublisher userNotificationEventPublisher;
+    // Without a broker, each first login would block for Kafka's 60s max.block.ms
+    @MockBean
+    UserAnalyticsEventPublisher userAnalyticsEventPublisher;
 
     @Autowired MockMvc mockMvc;
     @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired DataSource dataSource;
     @Autowired PiiEncryptionService piiEncryptionService;
     @Autowired OtpProperties otpProperties;
 
@@ -263,12 +273,8 @@ class StaffAuthControllerIntegrationTest {
             return rawOtp;
         }
 
-        @Test
-        @DisplayName("returns 200 with access token on valid OTP")
-        void returns200WithTokenOnValidOtp() throws Exception {
-            String otp = seedOtp("123456");
-
-            // Mock Keycloak admin for lazy provisioning
+        /** Stubs account creation and the token exchange. {@code duringCreate} runs inside the create call. */
+        private void stubKeycloakLogin(Runnable duringCreate) {
             Keycloak mockAdmin = mock(Keycloak.class, Answers.RETURNS_DEEP_STUBS);
             when(keycloakProvider.getAdminInstance()).thenReturn(mockAdmin);
             when(keycloakProvider.getRealm()).thenReturn("jalsoochak-realm");
@@ -280,13 +286,24 @@ class StaffAuthControllerIntegrationTest {
             when(createResponse.getStatus()).thenReturn(201);
             when(createResponse.getLocation()).thenReturn(URI.create("http://keycloak/users/00000000-0000-0000-0000-000000000001"));
             // Note: Mock Response doesn't require close(); production code handles real Response via try-with-resources
-            when(usersResource.create(any())).thenReturn(createResponse);
+            when(usersResource.create(any())).thenAnswer(invocation -> {
+                duringCreate.run();
+                return createResponse;
+            });
 
             // WireMock: Keycloak token endpoint
             stubFor(WireMock.post(urlEqualTo("/realms/jalsoochak-realm/protocol/openid-connect/token"))
                     .willReturn(aResponse()
                             .withHeader("Content-Type", "application/json")
                             .withBody(KEYCLOAK_TOKEN_RESPONSE)));
+        }
+
+        @Test
+        @DisplayName("returns 200 with access token on valid OTP")
+        void returns200WithTokenOnValidOtp() throws Exception {
+            String otp = seedOtp("123456");
+
+            stubKeycloakLogin(() -> { });
 
             mockMvc.perform(post("/api/v1/auth/staff/otp/verify")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -307,6 +324,24 @@ class StaffAuthControllerIntegrationTest {
                     "SELECT COUNT(*) FROM common_schema.otp_table WHERE user_id = ? AND used_at IS NOT NULL",
                     Integer.class, staffUserId);
             assertThat(consumed).isNotNull().isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("holds no database connection while Keycloak is called")
+        void holdsNoConnectionDuringKeycloakCall() throws Exception {
+            String otp = seedOtp("123456");
+            HikariPoolMXBean pool = dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean();
+            AtomicInteger activeDuringCreate = new AtomicInteger(-1);
+            stubKeycloakLogin(() -> activeDuringCreate.set(pool.getActiveConnections()));
+
+            mockMvc.perform(post("/api/v1/auth/staff/otp/verify")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"phoneNumber":"919876543210","tenantCode":"MP","otp":"%s"}
+                                    """.formatted(otp)))
+                    .andExpect(status().isOk());
+
+            assertThat(activeDuringCreate).hasValue(0);
         }
 
         @Test

@@ -53,7 +53,7 @@ Infrastructure: PostgreSQL (shared_db) + Apache Kafka
 | `service-discovery`          | 8762   | Netflix Eureka Server (optional)                 |
 | `tenant-service`             | 8081   | Manages tenant information                       |
 | `user-service`               | 8082   | Manages user information                         |
-| `anomaly-service`            | 8083   | Anomaly listing; syncs user/scheme dimensions    |
+| `anomaly-service`            | 8083   | No endpoints or listeners; due to be retired     |
 | `telemetry-service`          | 8084   | Meter readings: chatbot webhooks, OCR, partner API |
 | `message-service`            | 8085   | Notifications (WhatsApp, email, SMS), delivery ledger |
 | `scheme-service`             | 8086   | Manages water supply schemes                     |
@@ -389,7 +389,7 @@ GET http://localhost:<port>/actuator/health
 |----------------------------|--------------------------------------|------------------|
 | `tenant-service`           | `tenant-service-topic`, `common-topic` | `common-topic` |
 | `user-service`             | `user-service-topic`, `common-topic` | — |
-| `anomaly-service`          | —                                    | `common-topic`, `telemetry-service-topic`, `user-service-topic` |
+| `anomaly-service`          | —                                    | — |
 | `telemetry-service`        | `telemetry-service-topic`            | `common-topic`, `tenant-service-topic` |
 | `message-service`          | `message-service-topic`, `account-email-dlt` | `common-topic`, `tenant-service-topic` |
 | `scheme-service`           | `scheme-service-topic`               | `common-topic`   |

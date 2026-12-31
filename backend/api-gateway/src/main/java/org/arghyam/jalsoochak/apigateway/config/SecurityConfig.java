@@ -44,11 +44,7 @@ public class SecurityConfig {
             "/api/v1/auth/forgot-password",
             "/api/v1/auth/reset-password",
             "/api/v1/auth/staff/otp",
-            "/api/v1/auth/staff/otp/verify",
-            // Authorized by UploadAuthService, which validates the JWT itself rather than through
-            // the JwtDecoder (that would need network access to Keycloak).
-            "/api/v1/state-admin/pump-operators/upload",
-            "/api/v1/state-admin/user-scheme-mappings/upload"
+            "/api/v1/auth/staff/otp/verify"
     };
 
     /**

@@ -18,8 +18,8 @@ import org.springframework.context.annotation.Configuration;
  * </ul>
  * <p>
  * Multi-tenancy is handled at the query level: common-schema queries use the
- * explicit {@code common_schema.} prefix, while tenant-schema queries use the
- * schema name resolved via {@link TenantContext}.
+ * explicit {@code common_schema.} prefix, while tenant-schema queries take the
+ * schema name as a parameter, built from the tenant's state code.
  */
 @Configuration
 public class DataSourceConfig {

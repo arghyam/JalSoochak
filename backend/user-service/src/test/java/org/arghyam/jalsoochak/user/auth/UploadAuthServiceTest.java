@@ -9,6 +9,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -24,21 +25,20 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.HttpStatus.FORBIDDEN;
-import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("UploadAuthService")
 class UploadAuthServiceTest {
 
-    @Mock private JwtTokenValidator jwtTokenValidator;
+    @Mock private JwtDecoder jwtDecoder;
     @Mock private UserUploadRepository userUploadRepository;
 
     private UploadAuthService service;
 
     @BeforeEach
     void setUp() {
-        service = new UploadAuthService(jwtTokenValidator, userUploadRepository);
+        service = new UploadAuthService(jwtDecoder, userUploadRepository);
     }
 
     // ── bearer token extraction ───────────────────────────────────────────────
@@ -80,24 +80,13 @@ class UploadAuthServiceTest {
         }
 
         @Test
-        @DisplayName("throws UNAUTHORIZED when JwtTokenValidator throws JwtException")
+        @DisplayName("throws UNAUTHORIZED when the decoder rejects the token")
         void jwtValidationFails() {
-            when(jwtTokenValidator.decodeAndValidate("bad-token")).thenThrow(new JwtException("expired"));
+            when(jwtDecoder.decode("bad-token")).thenThrow(new JwtException("expired"));
 
             assertThatThrownBy(() -> service.requireStateAdminUserId("tenant_mp", "Bearer bad-token"))
                     .isInstanceOf(ResponseStatusException.class)
                     .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(UNAUTHORIZED));
-        }
-
-        @Test
-        @DisplayName("throws INTERNAL_SERVER_ERROR when JwtTokenValidator throws IllegalStateException")
-        void jwtValidatorIllegalState() {
-            when(jwtTokenValidator.decodeAndValidate("bad-token"))
-                    .thenThrow(new IllegalStateException("key init failed"));
-
-            assertThatThrownBy(() -> service.requireStateAdminUserId("tenant_mp", "Bearer bad-token"))
-                    .isInstanceOf(ResponseStatusException.class)
-                    .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(INTERNAL_SERVER_ERROR));
         }
     }
 
@@ -117,7 +106,7 @@ class UploadAuthServiceTest {
                     .issuedAt(Instant.now())
                     .expiresAt(Instant.now().plusSeconds(300))
                     .build();
-            when(jwtTokenValidator.decodeAndValidate("token")).thenReturn(jwt);
+            when(jwtDecoder.decode("token")).thenReturn(jwt);
 
             assertThatThrownBy(() -> service.requireStateAdminUserId("tenant_mp", "Bearer token"))
                     .isInstanceOf(ResponseStatusException.class)
@@ -135,7 +124,7 @@ class UploadAuthServiceTest {
                     .issuedAt(Instant.now())
                     .expiresAt(Instant.now().plusSeconds(300))
                     .build();
-            when(jwtTokenValidator.decodeAndValidate("token")).thenReturn(jwt);
+            when(jwtDecoder.decode("token")).thenReturn(jwt);
             when(userUploadRepository.findUserIdByUuid("tenant_mp", null)).thenReturn(null);
             when(userUploadRepository.findUserIdByEmailOrPhone("tenant_mp", "admin@mp.gov", null))
                     .thenReturn(42);
@@ -157,7 +146,7 @@ class UploadAuthServiceTest {
                     .issuedAt(Instant.now())
                     .expiresAt(Instant.now().plusSeconds(300))
                     .build();
-            when(jwtTokenValidator.decodeAndValidate("token2")).thenReturn(jwt);
+            when(jwtDecoder.decode("token2")).thenReturn(jwt);
             when(userUploadRepository.findUserIdByUuid("tenant_mp", null)).thenReturn(null);
             when(userUploadRepository.findUserIdByEmailOrPhone("tenant_mp", "cadmin@mp.gov", null))
                     .thenReturn(7);
@@ -176,7 +165,7 @@ class UploadAuthServiceTest {
                     .issuedAt(Instant.now())
                     .expiresAt(Instant.now().plusSeconds(300))
                     .build();
-            when(jwtTokenValidator.decodeAndValidate("token3")).thenReturn(jwt);
+            when(jwtDecoder.decode("token3")).thenReturn(jwt);
 
             assertThatThrownBy(() -> service.requireStateAdminUserId("tenant_mp", "Bearer token3"))
                     .isInstanceOf(ResponseStatusException.class)
@@ -204,7 +193,7 @@ class UploadAuthServiceTest {
         }
 
         private void assertForbiddenWithoutLookup(Jwt jwt) {
-            when(jwtTokenValidator.decodeAndValidate("scoped-token")).thenReturn(jwt);
+            when(jwtDecoder.decode("scoped-token")).thenReturn(jwt);
 
             assertThatThrownBy(() -> service.requireStateAdminUserId("tenant_mp", "Bearer scoped-token"))
                     .isInstanceOf(ResponseStatusException.class)
@@ -233,7 +222,7 @@ class UploadAuthServiceTest {
         @Test
         @DisplayName("matches the tenant_state_code claim case-insensitively")
         void claimMatchedCaseInsensitively() {
-            when(jwtTokenValidator.decodeAndValidate("scoped-token")).thenReturn(uploaderToken("STATE_ADMIN", "mp"));
+            when(jwtDecoder.decode("scoped-token")).thenReturn(uploaderToken("STATE_ADMIN", "mp"));
             when(userUploadRepository.findUserIdByUuid("tenant_mp", "kc-uuid-scoped")).thenReturn(11);
 
             assertThat(service.requireStateAdminUserId("tenant_mp", "Bearer scoped-token")).isEqualTo(11);
@@ -257,7 +246,7 @@ class UploadAuthServiceTest {
                     .issuedAt(Instant.now())
                     .expiresAt(Instant.now().plusSeconds(300))
                     .build();
-            when(jwtTokenValidator.decodeAndValidate("token7")).thenReturn(jwt);
+            when(jwtDecoder.decode("token7")).thenReturn(jwt);
             when(userUploadRepository.findUserIdByUuid("tenant_mp", "kc-uuid-1")).thenReturn(77);
 
             assertThat(service.requireStateAdminUserId("tenant_mp", "Bearer token7")).isEqualTo(77);
@@ -276,7 +265,7 @@ class UploadAuthServiceTest {
                     .issuedAt(Instant.now())
                     .expiresAt(Instant.now().plusSeconds(300))
                     .build();
-            when(jwtTokenValidator.decodeAndValidate("token8")).thenReturn(jwt);
+            when(jwtDecoder.decode("token8")).thenReturn(jwt);
             when(userUploadRepository.findUserIdByUuid("tenant_mp", "kc-uuid-2")).thenReturn(88);
 
             assertThat(service.requireStateAdminUserId("tenant_mp", "Bearer token8")).isEqualTo(88);
@@ -295,7 +284,7 @@ class UploadAuthServiceTest {
                     .issuedAt(Instant.now())
                     .expiresAt(Instant.now().plusSeconds(300))
                     .build();
-            when(jwtTokenValidator.decodeAndValidate("token9")).thenReturn(jwt);
+            when(jwtDecoder.decode("token9")).thenReturn(jwt);
             when(userUploadRepository.findUserIdByUuid("tenant_mp", "kc-uuid-unknown")).thenReturn(null);
             when(userUploadRepository.findUserIdByEmailOrPhone("tenant_mp", "legacy@mp.gov", null)).thenReturn(99);
 
@@ -312,7 +301,7 @@ class UploadAuthServiceTest {
                     .issuedAt(Instant.now())
                     .expiresAt(Instant.now().plusSeconds(300))
                     .build();
-            when(jwtTokenValidator.decodeAndValidate("token4")).thenReturn(jwt);
+            when(jwtDecoder.decode("token4")).thenReturn(jwt);
             when(userUploadRepository.findUserIdByUuid("tenant_mp", null)).thenReturn(null);
             when(userUploadRepository.findUserIdByEmailOrPhone("tenant_mp", null, null)).thenReturn(null);
 
@@ -332,7 +321,7 @@ class UploadAuthServiceTest {
                     .issuedAt(Instant.now())
                     .expiresAt(Instant.now().plusSeconds(300))
                     .build();
-            when(jwtTokenValidator.decodeAndValidate("token5")).thenReturn(jwt);
+            when(jwtDecoder.decode("token5")).thenReturn(jwt);
             when(userUploadRepository.findUserIdByUuid("tenant_mp", null)).thenReturn(null);
             when(userUploadRepository.findUserIdByEmailOrPhone("tenant_mp", "ghost@mp.gov", null))
                     .thenReturn(null);
@@ -353,7 +342,7 @@ class UploadAuthServiceTest {
                     .issuedAt(Instant.now())
                     .expiresAt(Instant.now().plusSeconds(300))
                     .build();
-            when(jwtTokenValidator.decodeAndValidate("token6")).thenReturn(jwt);
+            when(jwtDecoder.decode("token6")).thenReturn(jwt);
             when(userUploadRepository.findUserIdByUuid("tenant_mp", null)).thenReturn(null);
             when(userUploadRepository.findUserIdByEmailOrPhone("tenant_mp", null, "adminuser"))
                     .thenReturn(55);

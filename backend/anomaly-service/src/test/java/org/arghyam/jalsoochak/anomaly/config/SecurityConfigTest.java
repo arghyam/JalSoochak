@@ -1,6 +1,5 @@
 package org.arghyam.jalsoochak.anomaly.config;
 
-import org.arghyam.jalsoochak.anomaly.service.BusinessService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -30,23 +29,21 @@ class SecurityConfigTest {
     @MockBean
     private JwtDecoder jwtDecoder;
 
-    @MockBean
-    private BusinessService businessService;
-
     @Test
     void thePublishEndpointIsGoneEvenForAnAuthenticatedCaller() throws Exception {
         mockMvc.perform(post("/api/v1/publish").with(jwt()).contentType(MediaType.TEXT_PLAIN).content("x"))
                 .andExpect(status().isNotFound());
     }
 
+    /** It served hard-coded sample rows. Real anomalies come from analytics-service. */
     @Test
-    void anomaliesStayAvailableToAnAuthenticatedCaller() throws Exception {
+    void theAnomaliesEndpointIsGoneEvenForAnAuthenticatedCaller() throws Exception {
         mockMvc.perform(get("/api/v1/anomalies").with(jwt()))
-                .andExpect(status().isOk());
+                .andExpect(status().isNotFound());
     }
 
     @Test
-    void anomaliesStayClosedToAnonymousCallers() throws Exception {
+    void everyOtherPathStaysClosedToAnonymousCallers() throws Exception {
         mockMvc.perform(get("/api/v1/anomalies"))
                 .andExpect(status().isUnauthorized());
     }

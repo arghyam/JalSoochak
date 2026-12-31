@@ -37,6 +37,8 @@ spring:
       - analytics_schema
 
   jpa:
+    # Open in view would keep a request's connection from its first transaction until the response is written
+    open-in-view: false
     hibernate:
       ddl-auto: none
     properties:

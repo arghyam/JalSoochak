@@ -10,7 +10,7 @@ In this deployment topology:
 *   **Kubernetes (RKE) Cluster**: Runs all core microservices (scheme-service, telemetry-service, user-service, etc.), ingress-nginx, Keycloak (Auth), Kafka Kraft, Redis, MinIO, and the Prometheus-Grafana monitoring stack.
 *   **External VM**: Hosts a PostgreSQL engine that serves three independent databases:
     1.  `jalsoochak` (Stores schema and configurations for scheme-service, telemetry-service, tenant-service, user-service, message-service).
-    2.  `analytics` (Stores the PostGIS-enabled analytics data warehouse (`analytics_schema`) for analytics-service; anomaly-service also writes to it).
+    2.  `analytics` (Stores the PostGIS-enabled analytics data warehouse (`analytics_schema`) for analytics-service).
     3.  `keycloak` (Stores user identity, roles, and realm data for Keycloak).
 
 ---
